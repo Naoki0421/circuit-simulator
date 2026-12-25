@@ -43,7 +43,7 @@
       for (const v of xt) o.push(`<path d="M${X(v).toFixed(1)} ${y0}V${y0 + ph}" stroke="${T.grid}"/>`);
       const ends = [];
       o.push(`<g clip-path="url(#${id})" fill="none" stroke-linejoin="round" stroke-linecap="round">`);
-      for (const t of p.traces) o.push(`<path d="${path(t.x, t.y, X, Y, x.min, x.max, pw)}" stroke="${T.col(t.color)}" stroke-width="${t.width || 2.2}"${t.dash ? ` stroke-dasharray="${t.dash}"` : ""}${t.alpha ? ` stroke-opacity="${t.alpha}"` : ""}/>`);
+      for (const t of p.traces) o.push(`<path d="${path(t.x, t.y, X, Y, x.min, x.max, pw)}" stroke="${T.col(t.color)}" stroke-width="${t.width || 1.8}"${t.dash ? ` stroke-dasharray="${t.dash}"` : ""}${t.alpha ? ` stroke-opacity="${t.alpha}"` : ""}/>`);
       o.push("</g>");
       if (p.title) o.push(`<text x="${L + 8}" y="${y0 + 16}" font-size="12.5" font-weight="700" fill="${T.soft}" stroke="${T.bg === "none" ? "var(--dock)" : T.bg}" stroke-width="4" paint-order="stroke">${esc(p.title)}</text>`);
       for (const t of p.traces) if (t.tag) {                          // 線の右はしに、名前や値をそえる

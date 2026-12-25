@@ -16,7 +16,7 @@ ui(async p => {
   await p.uncheck("[data-sheet=parts]"); await p.uncheck("[data-sheet=wave]"); s = await svg("part"); ok(!s.includes("部品の値と") && !s.includes("波形の測定値") && s.includes("各場所の電圧"), "えらんだ情報だけにできる");
   await p.check("[data-sheet=parts]"); await p.check("[data-sheet=wave]"); await close();
   await load("rc", `d.title = "とても長い題名の回路 <A&B> ".repeat(6); d.note = "説明 long-words 10kΩ、".repeat(30); d.an.type = "ac"; d.sweep = { on: true, c: d.comps.find(c => c.name === "R1").id, k: "v", values: "1k, 2.2k, 10k" };`);
-  await p.click("[data-eng=both]"); await p.waitForFunction(() => App.S.runs.length === 6, null, { timeout: 60000 }); await openIt(); s = await svg("sweep"); await save("all", "sweep.png");
+  await p.click('[data-tab="inside"]'); await p.click("[data-use=both]"); await p.waitForFunction(() => App.S.runs.length === 6, null, { timeout: 60000 }); await openIt(); s = await svg("sweep"); await save("all", "sweep.png");
   ok(s.includes("R1 1k, 2.2k, 10k") && s.includes("&lt;A&amp;B&gt;"), "値をふる条件と、記号入りの題名"); await close(); await p.click("[data-eng=mini]");
   await load("bias"); await p.click("[data-tab=load]"); await p.waitForFunction(() => App.S.load && !App.S.load.error); await openIt(); s = await svg("load"); await save("all", "load.png"); ok(s.includes(">負荷線<") && s.includes("負荷線の読みとり"), "負荷線のタブでは、負荷線も入る"); await close();
   await load("led", `d.comps = d.comps.filter(c => c.type !== "GND");`); await openIt(); s = await svg("nognd"); b = await save("all", "nognd.png"); ok(s.includes("部品の値") && !s.includes("波形の測定値") && b.length > 1e4, "計算できない回路でも図と部品は出る"); await close();

@@ -215,7 +215,7 @@ function insideHtml() {
   for (let i = 0; i < Math.min(14, n); i++) h += `<tr>${L.slice(0, 14).map((_, j) => `<td${j ? "" : ' class="eq"'}>${g(r.A[i * n + j])}</td>`).join("")}<td class="eq">×</td><td>${esc(L[i])} = <b>${esc(fmt(r.sol[i], r.labels[i].kind === "v" ? "V" : "A"))}</b></td><td>=</td><td>${g(r.b[i])}</td></tr>`;
   h += `</table></div></div><div style="flex:1 1 320px"><h3>答えにたどりつくまで（ニュートン法）</h3>`;
   if (!r.nonlinear) h += `<p>この回路は、抵抗や電源のような「まっすぐな」部品だけなので、1回解くだけで答えが出ました。ダイオードやトランジスタを入れると、ここに途中経過が並びます。</p>`;
-  else { h += `<p>ダイオードなどの曲がった特性を直線に置きかえて解き、ずれが小さくなるまでくり返します。棒は、1回ごとの動きの大きさです。</p><table><tr><th>回</th><th>動いた大きさ</th><th style="width:180px"></th></tr>`; r.iters.slice(0, 24).forEach((t, i) => { const e = Math.max(0, (Math.log10(Math.max(t.delta, 1e-9)) + 9) / 11 * 100); h += `<tr><td>${i + 1}</td><td>${esc(fmt(t.delta, "", 3))}</td><td><div style="height:10px;border-radius:5px;background:var(--accent);width:${Math.min(100, e).toFixed(0)}%"></div></td></tr>`; }); h += "</table>"; if (r.method !== "direct") h += `<p>まっすぐ解くのが難しかったので、やさしい条件から少しずつ近づける方法に切りかえています。</p>`; }
+  else { h += `<p>ダイオードなどの曲がった特性を直線に置きかえて解き、ずれが小さくなるまでくり返します。棒は、1回ごとの動きの大きさです。</p><table><tr><th>回</th><th>動いた大きさ</th><th style="width:180px"></th></tr>`; r.iters.slice(0, 24).forEach((t, i) => { const e = Math.max(0, (Math.log10(Math.max(t.delta, 1e-9)) + 9) / 11 * 100); h += `<tr><td>${i + 1}</td><td>${esc(fmt(t.delta, "", 3))}</td><td><div style="height:8px;background:var(--accent);width:${Math.min(100, e).toFixed(0)}%"></div></td></tr>`; }); h += "</table>"; if (r.method !== "direct") h += `<p>まっすぐ解くのが難しかったので、やさしい条件から少しずつ近づける方法に切りかえています。</p>`; }
   return h + `</div></div>`;
 }
 function drawAll() {
@@ -248,10 +248,11 @@ function settings() {
     const l = ed.doc.comps.filter(LoadLine.can), q = loadPart(), t = tunePart(), k = t && mainOf(t), opt = (l, on) => l.map(c => `<option value="${c.id}" ${c === on ? "selected" : ""}>${esc(c.name)}</option>`).join(""); S.tuneC = t && t.id;
     if (l.length) h = `<label>見る部品<select id="ld-c">${opt(l, q)}</select></label>` + f("tstop", "信号を見る時間", "秒") + (t ? `<label>動かす部品<select id="ld-p">${opt(tunable(), t)}</select></label><label><input type="range" id="ld-t" ${t.type === "POT" ? `min="0" max="100" value="${esc(t.p.pos)}"` : `min="-100" max="100" value="0"`} data-base="${parseNum(t.p[k])}" aria-label="${esc(t.name)}の値を動かす"><b id="ld-v">${esc(Ckt.valueText(t))}</b></label>` : "") + `<button type="button" class="chip" id="play">時間を動かす</button>`;
   }
+  if (S.tab === "inside") h = `<span>答え合わせ</span><button type="button" class="chip" data-use="ng">ngspice で計算する</button><button type="button" class="chip" data-use="both">2つの答えをくらべる</button>`;   // ふだんは使わないので、ここに置く
   $("settings").innerHTML = h; $("settings").hidden = !h; marks();
 }
 function marks() {
-  document.querySelectorAll("[data-eng]").forEach(b => b.setAttribute("aria-pressed", b.dataset.eng === S.eng)); $("engines").hidden = S.tab === "inside" || S.tab === "load";
+  document.querySelectorAll("[data-eng]").forEach(b => { b.setAttribute("aria-pressed", b.dataset.eng === S.eng); if (b.dataset.eng === "both") b.hidden = S.eng !== "both"; }); $("engines").hidden = S.eng === "mini" || S.tab === "inside" || S.tab === "load";
   $("showV").setAttribute("aria-pressed", S.showV); $("showI").setAttribute("aria-pressed", S.showI);
   const t = ed.tool; document.querySelectorAll("[data-tool]").forEach(b => b.setAttribute("aria-pressed", b.dataset.tool === t)); document.querySelectorAll("[data-part]").forEach(b => b.setAttribute("aria-pressed", !!t.place && b.dataset.part === t.place));
 }
@@ -270,7 +271,7 @@ $("settings").addEventListener("change", e => {
   else if (t.id === "sw-c") { const [c, k] = t.value.split(":"), q = ed.doc.comps.find(q => q.id === +c), v = parseNum(q.p[k]); Object.assign(ed.doc.sweep, { c: +c, k, values: [.5, 1, 2].map(m => short(v * m)).join(", ") }); } else return;
   ed.commit(); settings();
 });
-$("settings").addEventListener("click", e => { const id = e.target.id; if (id === "fft") { S.fft = !S.fft; S.zoom = null; settings(); drawAll(); } if (id === "zoomAll") { S.zoom = null; settings(); drawAll(); } if (id === "play") playing ? stopPlay() : startPlay(); });
+$("settings").addEventListener("click", e => { const id = e.target.id; if (e.target.dataset.use) { S.eng = e.target.dataset.use; save(); setTab(ed.doc.an.type); } if (id === "fft") { S.fft = !S.fft; S.zoom = null; settings(); drawAll(); } if (id === "zoomAll") { S.zoom = null; settings(); drawAll(); } if (id === "play") playing ? stopPlay() : startPlay(); });
 
 /* ---------- 時間を動かす ---------- */
 function startPlay() {
@@ -422,7 +423,7 @@ function loadDoc(d) { d.probes.forEach((p, i) => { if (p.color == null) p.color 
 let thumbs = null;
 $("btnExamples").onclick = () => {
   thumbs ||= Examples.list.map(x => { const d = Examples.build(x); return Draw.standalone(d, Ckt.connect(d)).replace(/ width="[\d.]+" height="[\d.]+" font/, " font"); });
-  open(head("お手本の回路") + `<p>開いてから、自由に書きかえて大丈夫です。いま描いている回路は、開いたあとに「戻す」で取りもどせます。</p>` + [...new Set(Examples.list.map(x => x.group))].map(g => `<h3>${esc(g)}</h3><div class="cards">${Examples.list.map((x, i) => x.group === g ? `<button data-ex="${i}">${thumbs[i]}<b>${esc(x.title)}</b><small>${esc(x.note)}</small></button>` : "").join("")}</div>`).join(""));
+  open(head("お手本の回路") + `<p>開いてから、自由に書きかえて大丈夫です。いま描いている回路は、開いたあとに「戻す」で取りもどせます。</p>` + [...new Set(["はじめの一歩", ...Examples.list.map(x => x.group)])].map(g => `<h3>${esc(g)}</h3><div class="cards">${Examples.list.map((x, i) => x.group === g ? `<button data-ex="${i}">${thumbs[i]}<b>${esc(x.title)}</b><small>${esc(x.note)}</small></button>` : "").join("")}</div>`).join(""));
   $("dlgBody").onclick = e => { const b = e.target.closest("[data-ex]"); if (b) { replaceDoc(Examples.build(Examples.list[+b.dataset.ex])); dlg.close(); toast(Examples.list[+b.dataset.ex].title + " を開きました"); } };
 };
 function replaceDoc(d) { const prev = ed.last, st = ed.undoStack; loadDoc(d); ed.undoStack = [...st, prev]; undoState(); }
@@ -433,7 +434,7 @@ $("file").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if
 document.addEventListener("dragover", e => e.preventDefault()); document.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) readFile(f); });
 $("btnHelp").onclick = () => open(head("使い方") + `<p>部品を置いて、線でつなぐと、すぐに計算が始まります。GND（0Vの基準）を1つ置くのを忘れずに。</p><h3>描く</h3><div class="keys">${[["R C L", "抵抗・コンデンサ・コイル"], ["V I G", "電圧源・電流源・GND"], ["D E Z", "ダイオード・LED・ツェナー"], ["Q M O", "NPN・NMOS・オペアンプ"], ["S T N", "スイッチ・トランス・ラベル"], ["スペース", "回す"], ["X", "左右に反転"], ["W", "配線"], ["P", "測る"], ["0", "全体を表示"], ["Ctrl+Z / Y", "戻す・やり直す"], ["Ctrl+C / V / D", "コピー・貼りつけ・複製"], ["Delete", "消す"], ["矢印", "1マス動かす"]].map(([k, t]) => `<div><kbd>${k}</kbd>${t}</div>`).join("")}</div>
 <h3>知っていると楽なこと</h3><ul><li>抵抗などを線の上に置くと、線のあいだに自動で入ります。</li><li>線を引いている途中で部品のキーを押すと、線の先にその部品が付きます。</li><li>部品を動かしても、線はつながったままついてきます。線そのものもドラッグで動かせます。</li><li>値は、図の上でダブルクリックすると書きかえられます。Tab で次の部品へ移ります。</li><li>値は 4.7k、4k7、100n、10u、1M のように書けます。m はミリ、M はメガです。</li><li>値の下のつまみを動かすと、波形や電圧がその場で変わります。</li><li>波形の図をクリックするとカーソルAが出て、その瞬間の電圧と電流が回路図に重なります。</li></ul>
-<h3>負荷線の見かた</h3><p>「負荷線」のタブでは、トランジスタの特性曲線に、まわりの回路が決める線を重ねます。2つの交わるところが動作点です。つまみで抵抗を動かすと、点も動きます。点が左上や右下に寄りすぎると、波形がつぶれる様子が赤く出ます。この画面は、いつも自作エンジンで計算します。</p><h3>計算について</h3><p>「自作」は、このアプリのために書いた計算エンジンです。「ngspice」は、オープンソースの定番SPICEです。「くらべる」で、2つの答えを重ねられます。トランジスタなどのモデルは、学習用に簡略化しています。型番は目安で、メーカーの公式モデルではありません。</p><p><label><input type="checkbox" id="boxR" ${S.box ? "checked" : ""}> 抵抗を箱の形で描く（JIS・IECの記号）</label></p><p style="font-size:13px;color:var(--soft)">ngspice 45.2（BSD-3-Clause ほか）と EEcircuit-engine 1.9.0（MIT）を使っています。ライセンスの全文は vendor/LICENSES.txt にあります。</p>`);
+<h3>負荷線の見かた</h3><p>「負荷線」のタブでは、トランジスタの特性曲線に、まわりの回路が決める線を重ねます。2つの交わるところが動作点です。つまみで抵抗を動かすと、点も動きます。点が左上や右下に寄りすぎると、波形がつぶれる様子が赤く出ます。この画面は、いつも自作エンジンで計算します。</p><h3>計算について</h3><p>ふだんは、このアプリのために書いた計算エンジンが、自動で計算します。答えが合っているか確かめたいときは、「エンジンのしくみ」のタブから、オープンソースの定番「ngspice」でも計算できます。トランジスタなどのモデルは、学習用に簡略化しています。型番は目安で、メーカーの公式モデルではありません。</p><p><label><input type="checkbox" id="boxR" ${S.box ? "checked" : ""}> 抵抗を箱の形で描く（JIS・IECの記号）</label></p><p style="font-size:13px;color:var(--soft)">ngspice 45.2（BSD-3-Clause ほか）と EEcircuit-engine 1.9.0（MIT）を使っています。ライセンスの全文は vendor/LICENSES.txt にあります。</p>`);
 dlg.addEventListener("change", e => { if (e.target.id === "boxR") { S.box = e.target.checked; save(); bias(); } });
 
 /* ---------- 書き出し ---------- */
@@ -503,7 +504,7 @@ ed = new Editor($("canvas"), {
   change: () => { if (ed.doc.an.type !== (S.tab === "load" ? "tran" : S.tab) && S.tab !== "inside") { S.tab = ed.doc.an.type; settings(); } changed(); status(); }, select: () => { inspector(); status(); }, tool: () => { marks(); status(); }, status, probe, editValue, closeInline,
 });
 let saved = null; try { saved = JSON.parse(localStorage.getItem(STORE)); } catch {}
-if (saved && saved.ui) { Object.assign(S, { showV: saved.ui.showV !== false, showI: saved.ui.showI !== false, box: !!saved.ui.box, eng: ["mini", "ng", "both"].includes(saved.ui.eng) ? saved.ui.eng : "mini" }); if (saved.ui.dockH) S.setDock(+saved.ui.dockH || 40); }
+if (saved && saved.ui) { Object.assign(S, { showV: saved.ui.showV !== false, showI: saved.ui.showI !== false, box: !!saved.ui.box, eng: ["mini", "ng"].includes(saved.ui.eng) ? saved.ui.eng : "mini" }); if (saved.ui.dockH) S.setDock(+saved.ui.dockH || 40); }
 let first; try { first = clean(saved.doc); } catch { first = Examples.build(Examples.list[0]); }
 loadDoc(first);
 { const ro = new ResizeObserver(() => { drawPlot(); }); ro.observe($("plotWrap")); ro.observe($("loadWrap")); }

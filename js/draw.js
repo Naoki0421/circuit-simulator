@@ -4,13 +4,13 @@
   const K = root.Ckt || require("./circuit.js"), { G, DEFS, fmt } = K;
   const esc = s => String(s).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
   const SCREEN = { ink: "var(--ink)", wire: "var(--wire)", soft: "var(--soft)", paper: "var(--paper)", sel: "var(--accent)", hot: "var(--hot)", tag: "var(--tag)", tagInk: "var(--tag-ink)", cur: "var(--cur)" };
-  const PRINT = { ink: "#1d1b26", wire: "#1d1b26", soft: "#57536b", paper: "#ffffff", sel: "#2743d6", hot: "#d63a2f", tag: "#fff3c4", tagInk: "#4a3500", cur: "#c2371f" };
-  const FONT = "'Zen Maru Gothic','Hiragino Maru Gothic ProN','Yu Gothic UI',Meiryo,sans-serif";
+  const PRINT = { ink: "#1d1b26", wire: "#1d1b26", soft: "#57536b", paper: "#ffffff", sel: "#2743d6", hot: "#d63a2f", tag: "#ffffff", tagInk: "#1d1b26", cur: "#c2371f" };
+  const FONT = "'IBM Plex Sans JP','Hiragino Sans','Yu Gothic UI',Meiryo,sans-serif";
 
   function symbol(c, T, box) {
     const d = DEFS[c.type], st = { box };
     const t = `translate(${c.x * G} ${c.y * G}) rotate(${90 * c.rot})${c.flip ? " scale(-1 1)" : ""}`;
-    return `<g transform="${t}"><path d="${d.draw(st, c.p)}" fill="none" stroke="${T.ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>${d.fill ? `<path d="${d.fill}" fill="${T.ink}"/>` : ""}</g>${d.marks ? marks(c, d.marks(c.p), T) : ""}`;
+    return `<g transform="${t}"><path d="${d.draw(st, c.p)}" fill="none" stroke="${T.ink}" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter"/>${d.fill ? `<path d="${d.fill}" fill="${T.ink}"/>` : ""}</g>${d.marks ? marks(c, d.marks(c.p), T) : ""}`;
   }
 
   // 部品の中の文字。部品を回しても、文字は横向きのまま
@@ -128,7 +128,7 @@
     for (const w of doc.wires) {
       const pts = w.pts.map(p => `${p[0] * G},${p[1] * G}`).join(" "), s = sel.has("w" + w.id);
       if (s) out.push(`<polyline points="${pts}" fill="none" stroke="${T.sel}" stroke-opacity=".3" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>`);
-      out.push(`<polyline points="${pts}" fill="none" stroke="${col(w)}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`);
+      out.push(`<polyline points="${pts}" fill="none" stroke="${col(w)}" stroke-width="2" stroke-linejoin="miter" stroke-linecap="square"/>`);
     }
     if (at && o.showI) {
       const fl = flows(doc, conn, at), max = Math.max(1e-12, ...fl.map(f => Math.abs(f.i)));
@@ -139,16 +139,16 @@
         else out.push(`<path class="flow" style="animation-duration:${dur.toFixed(2)}s" d="M${a[0] * G} ${a[1] * G}L${b[0] * G} ${b[1] * G}" stroke="${T.cur}"/>`);
       }
     }
-    for (const [x, y] of conn.dots) { const w = doc.wires.find(w => K.onWire([x, y], w)); out.push(`<circle cx="${x * G}" cy="${y * G}" r="4" fill="${w ? col(w) : T.wire}"/>`); }
+    for (const [x, y] of conn.dots) { const w = doc.wires.find(w => K.onWire([x, y], w)); out.push(`<circle cx="${x * G}" cy="${y * G}" r="3.5" fill="${w ? col(w) : T.wire}"/>`); }
     const busy = [];
     for (const c of doc.comps) {
       const s = sel.has("c" + c.id), b = K.bbox(c); busy.push(b);
-      if (s) out.push(`<rect x="${b[0] - 5}" y="${b[1] - 5}" width="${b[2] - b[0] + 10}" height="${b[3] - b[1] + 10}" rx="9" fill="${T.sel}" fill-opacity=".14" stroke="${T.sel}" stroke-opacity=".55"/>`);
+      if (s) out.push(`<rect x="${b[0] - 5}" y="${b[1] - 5}" width="${b[2] - b[0] + 10}" height="${b[3] - b[1] + 10}" rx="2" fill="${T.sel}" fill-opacity=".1" stroke="${T.sel}" stroke-opacity=".55"/>`);
       out.push(symbol(c, T, o.box));
       for (const t of texts(c, notes.get(c.id))) {
         busy.push(rectOf(t));
         if (o.editing === c.id && t.k === "value") continue;
-        out.push(`<text x="${t.x}" y="${t.y}" text-anchor="${t.a}" font-size="${t.b ? 14 : 13.5}" font-weight="${t.b || t.cur ? 700 : 500}" fill="${t.cur ? T.cur : t.b ? T.ink : T.soft}">${esc(t.s)}</text>`);
+        out.push(`<text x="${t.x}" y="${t.y}" text-anchor="${t.a}" font-size="${t.b ? 13 : 12.5}" font-weight="${t.b || t.cur ? 600 : 400}" fill="${t.cur ? T.cur : t.b ? T.ink : T.soft}">${esc(t.s)}</text>`);
       }
     }
     if (!o.clean) for (const [x, y] of conn.loose) out.push(`<circle cx="${x * G}" cy="${y * G}" r="5" fill="${T.paper}" stroke="${T.hot}" stroke-width="2"/>`);
@@ -175,7 +175,7 @@
         const R = p => [p[1] - wd / 2, p[2] - 10, p[1] + wd / 2, p[2] + 10], cross = p => { const r = R(p); let n = busy.filter(b => hit(r, b)).length * 10; for (const w of doc.wires) for (let i = 1; i < w.pts.length; i++) { const a = w.pts[i - 1], b = w.pts[i]; if (hit(r, [Math.min(a[0], b[0]) * G - 1, Math.min(a[1], b[1]) * G - 1, Math.max(a[0], b[0]) * G + 1, Math.max(a[1], b[1]) * G + 1])) n++; } return n; };
         let best = cand[0], bs = Infinity; for (const p of cand) { const n = cross(p); if (n < bs) { bs = n; best = p; } if (!n) break; }
         busy.push(R(best));
-        out.push(`<g><rect x="${best[1] - wd / 2}" y="${best[2] - 10}" width="${wd}" height="20" rx="10" fill="${T.tag}" stroke="${heat(v, lo, hi)}" stroke-width="1.5"/><text x="${best[1]}" y="${best[2] + 4.5}" text-anchor="middle" font-size="13" font-weight="700" fill="${T.tagInk}">${esc(s)}</text></g>`);
+        out.push(`<g><rect x="${best[1] - wd / 2}" y="${best[2] - 10}" width="${wd}" height="20" rx="2" fill="${T.tag}" stroke="${heat(v, lo, hi)}" stroke-width="1.5"/><text x="${best[1]}" y="${best[2] + 4.5}" text-anchor="middle" font-size="12.5" font-weight="600" fill="${T.tagInk}">${esc(s)}</text></g>`);
       }
     }
     if (o.busy) o.busy.push(...busy);                                 // 書き出しのとき、図の広さを知るため
