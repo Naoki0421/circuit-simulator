@@ -3,7 +3,7 @@
 (function (root) {
   const esc = Draw.esc, C = { ink: "#1d1b26", soft: "#57536b", line: "#dcd9e6", head: "#f4f2fa" };
   // 画像の中ではWebフォントを読みこめないので、パソコンにある文字だけを使い、幅も同じ文字で測る
-  const FONT = Draw.FONT.replace("'Zen Maru Gothic',", ""), PAD = 48, CELL = 13, ROW = 27;
+  const FONT = Draw.FONT.replace(/^[^,]+,/, ""), PAD = 48, CELL = 13, ROW = 27;
   let ctx = null;
   const measure = (s, size, bold) => { ctx ||= document.createElement("canvas").getContext("2d"); ctx.font = `${bold ? 700 : 400} ${size}px ${FONT}`; return ctx.measureText(s).width; };
   const text = (x, y, s, size, o = {}) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${size}"${o.bold ? ' font-weight="700"' : ""} fill="${o.fill || C.ink}">${esc(s)}</text>`;
@@ -30,7 +30,7 @@
     rows.forEach((r, i) => r.forEach((c, j) => { w[j] = Math.max(w[j], Math.min(cap, Math.ceil(measure(String(c), CELL, !i || !j))) + 22); }));
     const sum = w.reduce((a, b) => a + b, 0), k = Math.min(1, max / sum), W = sum * k;
     return { w: W, h: rows.length * ROW, svg: (x, y) => {
-      const o = [`<rect x="${x}" y="${y}" width="${W.toFixed(1)}" height="${ROW}" rx="5" fill="${C.head}"/>`];
+      const o = [`<rect x="${x}" y="${y}" width="${W.toFixed(1)}" height="${ROW}" rx="3" fill="${C.head}"/>`];
       rows.forEach((r, i) => {
         let cx = x; r.forEach((c, j) => { const b = !i || !j; o.push(text(cx + 9, y + i * ROW + 18, clip(c, CELL, w[j] * k - 14, b), CELL, { bold: b, fill: i ? C.ink : C.soft })); cx += w[j] * k; });
         if (i) o.push(`<path d="M${x} ${y + (i + 1) * ROW}h${W.toFixed(1)}" stroke="${C.line}"/>`);
