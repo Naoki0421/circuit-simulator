@@ -438,19 +438,19 @@ async function saveFile(name, data, framedName) {
   const a = document.createElement("a"), u = URL.createObjectURL(data instanceof Blob ? data : new Blob([data])); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); toast("保存しました");
 }
 async function copyText(s) { try { await navigator.clipboard.writeText(s); toast("コピーしました"); } catch { toast("コピーできませんでした"); } }
-function condText() { const a = ed.doc.an, w = ed.doc.sweep, c = ed.doc.comps.find(c => c.id === a.src); return ({ tran: `過渡解析　0〜${fmt(parseNum(a.tstop), "s")}${a.uic ? "（0から始める）" : ""}`, ac: `AC解析　${fmt(parseNum(a.f1), "Hz")}〜${fmt(parseNum(a.f2), "Hz")}`, dc: `DC掃引　${c ? c.name : ""} ${fmt(parseNum(a.start), c && c.type === "I" ? "A" : "V")}〜${fmt(parseNum(a.stop), c && c.type === "I" ? "A" : "V")}`, op: "動作点" })[a.type] + (w.on && a.type !== "op" ? `　値をふる: ${(ed.doc.comps.find(c => c.id === w.c) || { name: "" }).name} ${w.values}` : "") + `　計算: ${{ mini: "自作エンジン", ng: "ngspice", both: "自作エンジンと ngspice" }[S.eng]}`; }
+function condText() { const a = ed.doc.an, w = ed.doc.sweep, c = ed.doc.comps.find(c => c.id === a.src); return ({ tran: `過渡解析　0〜${fmt(parseNum(a.tstop), "s")}${a.uic ? "（0から始める）" : ""}`, ac: `AC解析　${fmt(parseNum(a.f1), "Hz")}〜${fmt(parseNum(a.f2), "Hz")}`, dc: `DC掃引　${c ? c.name : ""} ${fmt(parseNum(a.start), c && c.type === "I" ? "A" : "V")}〜${fmt(parseNum(a.stop), c && c.type === "I" ? "A" : "V")}`, op: "動作点" })[a.type] + (w.on && a.type !== "op" ? `　値をふる: ${(ed.doc.comps.find(c => c.id === w.c) || { name: "" }).name} ${w.values}` : "") + `　計算: ${{ mini: "自作エンジン", ng: "ngspice", both: "自作エンジンと ngspice" }[S.tab === "load" ? "mini" : S.eng]}`; }
 async function copyPng(make) {
   try { await navigator.clipboard.write([new ClipboardItem({ "image/png": make() })]); toast("画像をコピーしました。レポートやメモに貼りつけられます"); } catch { toast("このブラウザでは画像をコピーできませんでした。「保存」を使ってみてください"); }
 }
 const SHEET = [["cond", "解析の条件"], ["circuit", "回路図"], ["wave", "波形と測定値"], ["nets", "各場所の電圧"], ["parts", "部品の値・電流・電力"]], sheetOn = Object.fromEntries(SHEET.map(([k]) => [k, true]));
 function sheetSvg(circuit, wave, measure) {
-  const d = ed.doc, on = sheetOn, now0 = ed.opts.at, cur = now0 && !now0.op ? now0 : null, o = opRows(cur), when = cur ? cur.src : "動作点", at = $("exBias").checked && now0, now = new Date(), live = new Map(o ? o.parts.slice(1).map(r => [r[0], r.slice(1)]) : []), cols = o ? o.parts[0].slice(1) : [];
+  const d = ed.doc, on = sheetOn, load = S.tab === "load" && S.load && !S.load.error ? S.load : null, now0 = ed.opts.at, cur = now0 && !now0.op ? now0 : null, o = opRows(cur), when = cur ? cur.src : "動作点", at = $("exBias").checked && now0, now = new Date(), live = new Map(o ? o.parts.slice(1).map(r => [r[0], r.slice(1)]) : []), cols = o ? o.parts[0].slice(1) : [];
   const parts = [["記号", "部品", "値・型番", ...cols], ...d.comps.filter(c => DEFS[c.type].prefix).map(c => [c.name, DEFS[c.type].name, Ckt.valueText(c), ...(live.get(c.name) || cols.map(() => "–"))])];
   const [kind, ...rest] = condText().split("　"), cond = [["解析", [kind, ...rest.filter(s => !/^(値をふる|計算): /.test(s))].join("　")], ...rest.filter(s => /^(値をふる|計算): /.test(s)).map(s => s.split(": "))];
   if (wave && S.zoom) cond.push(["波形の範囲", `${fmt(spec.x.min, spec.x.unit, 4)}〜${fmt(spec.x.max, spec.x.unit, 4)}`]);
   if (wave) spec.cursors.forEach((c, i) => { if (c != null) cond.push([`カーソル${"AB"[i]}`, fmt(c, spec.x.unit, 5)]); });
-  return Sheet.build({ title: d.title, note: d.note, cond: on.cond && cond, circuit: on.circuit && circuit(on.wave && wave), caption: at ? `図の中の電圧・電流: ${at.src}` : "", plot: on.wave && wave && (w => Export.plotSvg(spec, w)),
-    tables: [on.wave && { title: "波形の測定値", rows: measure }, on.nets && o && { title: `各場所の電圧（${when}）`, rows: o.nets }, on.parts && { title: o ? `部品の値と電圧・電流（${when}）` : "部品の値", rows: parts }].filter(Boolean),
+  return Sheet.build({ title: d.title, note: d.note, cond: on.cond && cond, circuit: on.circuit && circuit(on.wave && wave), caption: at ? `図の中の電圧・電流: ${at.src}` : "", plots: [on.wave && load && ["負荷線", w => LoadLine.svg(load, w, Math.round(w / 2))], on.wave && wave && ["波形", w => Export.plotSvg(spec, w)]].filter(Boolean),
+    tables: [on.wave && load && { title: "負荷線の読みとり", rows: [["項目", "値"], ...LoadLine.rows(load)] }, on.wave && { title: "波形の測定値", rows: measure }, on.nets && o && { title: `各場所の電圧（${when}）`, rows: o.nets }, on.parts && { title: o ? `部品の値と電圧・電流（${when}）` : "部品の値", rows: parts }].filter(Boolean),
     foot: `電子回路シミュレーター　${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}` });
 }
 function openExport() {

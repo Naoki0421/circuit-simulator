@@ -41,7 +41,7 @@
   const sizeOf = svg => { const m = svg.match(/ width="([\d.]+)" height="([\d.]+)"/); return [+m[1], +m[2]]; };
   const nest = (svg, x, y, w, h) => svg.replace(/ width="[\d.]+" height="[\d.]+"/, ` x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}"`);
 
-  // d: { title, note, cond: [[見出し, 内容]], circuit, caption, plot(幅), tables: [{ title, rows }], foot }  ないものは省く
+  // d: { title, note, cond: [[見出し, 内容]], circuit, caption, plots: [[見出し, 幅から図を作る関数]], tables: [{ title, rows }], foot }  ないものは省く
   function build(d) {
     const cs = d.circuit ? sizeOf(d.circuit) : [0, 0], W = Math.round(Math.max(1280, Math.min(2400, cs[0] + 2 * PAD))), iw = W - 2 * PAD, o = []; let y = PAD;
     const h2 = s => { o.push(text(PAD, y + 18, s, 18, { bold: true })); y += 32; };
@@ -58,7 +58,7 @@
       o.push(nest(d.circuit, PAD + (iw - w) / 2, y, w, h)); y += h + 6;
       if (d.caption) { o.push(text(PAD, y + 13, d.caption, 13.5, { fill: C.soft })); y += 20; } y += 18;
     }
-    if (d.plot) { h2("波形"); const p = d.plot(iw), [w, h] = sizeOf(p); o.push(nest(p, PAD, y, w, h)); y += h + 20; }
+    for (const [t, f] of d.plots || []) { h2(t); const p = f(iw), [w, h] = sizeOf(p); o.push(nest(p, PAD, y, w, h)); y += h + 20; }
     let x = PAD, rowH = 0; const flush = () => { if (rowH) y += rowH + 24; x = PAD; rowH = 0; };
     for (const t of d.tables || []) {                                  // 横に並べられる表は並べる
       if (!t.rows || t.rows.length < 2) continue; const b = table(t.rows, iw), w = Math.max(b.w, measure(t.title, 18, true));
