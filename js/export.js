@@ -33,6 +33,11 @@
       else if (c.type === "NPN" || c.type === "PNP") node(c.type.toLowerCase(), ["C", "B", "E"]);
       else if (c.type === "NMOS" || c.type === "PMOS") node(c.type === "NMOS" ? "nigfete" : "pigfete", ["D", "G", "S"]);
       else if (c.type === "OA") node("op amp", ["+", "-", "out"]);
+      else if (K.isBox(c.type)) {                                      // 読みこんだ部品は、四角と端子の名前で描く
+        const b = K.bbox(c).map(v => v / K.G), e = K.modelOf(c, doc.models), names = e ? K.Models.pinNames(e) : d.pinNames; o.push(`  \\draw ${P([b[0], b[1]])} rectangle ${P([b[2], b[3]])};`);
+        ps.forEach((p, i) => { const q = [Math.max(b[0], Math.min(b[2], p[0])), Math.max(b[1], Math.min(b[3], p[1]))], a = q[0] < p[0] ? "left" : q[0] > p[0] ? "right" : q[1] < p[1] ? "above" : "below"; o.push(`  \\draw ${P(p)} -- ${P(q)} node[${a}, font=\\tiny] {${tex(names[i])}};`); });
+        o.push(`  \\node[above] at ${P([c.x, b[1]])} {${mathName(c.name)} ${tex(vt)}};`);
+      }
       else if (c.type === "XF") node("transformer", ["A1", "A2", "B1", "B2"]);
       else if (c.type === "POT") { o.push(`  \\draw ${P(ps[0])} to[pR, n=${id}, ${lab}] ${P(ps[1])};`, `  \\draw (${id}.wiper) -- ${P(ps[2])};`); }
       else { const k = typeof d.tikz === "function" ? d.tikz(c.p) : d.tikz, r = c.type === "V"; o.push(`  \\draw ${P(ps[r ? 1 : 0])} to[${k}, ${lab}] ${P(ps[r ? 0 : 1])};`); }

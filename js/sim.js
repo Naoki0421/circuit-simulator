@@ -95,18 +95,26 @@
         });
       })().catch(e => { this.ready = null; throw e; });
     }
-    async call(msg) { await this.start(); const id = ++this.id; return new Promise((ok, ng) => { this.jobs.set(id, { ok, ng }); this.w.postMessage(Object.assign({ id }, msg)); }); }
+    async call(msg, limit) {
+      await this.start(); const id = ++this.id; let t = 0;
+      return new Promise((ok, ng) => {
+        this.jobs.set(id, { ok, ng }); this.w.postMessage(Object.assign({ id }, msg));
+        if (limit) t = setTimeout(() => { if (this.jobs.has(id)) this.failAll("計算が終わらないので、止めました。読みこんだモデルの書き方が ngspice に合わないか、回路がむずかしすぎるのかもしれません。"); }, limit);
+      }).finally(() => clearTimeout(t));
+    }
     failAll(m) { for (const j of this.jobs.values()) j.ng(new Error(m)); this.jobs.clear(); if (this.w) this.w.terminate(); this.w = null; this.ready = null; }
   }
 
   async function runMini(eng, doc, conn, an, inside) {
-    const prims = K.lower(doc, { conn, sense: !inside });
+    const prims = K.expand(K.lower(doc, { conn, sense: !inside }));
     const r = await eng.call({ prims, an, inside });
     if (r.error) throw new K.CircuitError(r.known ? r.error : "計算の途中で問題が起きました：" + r.error);
     return new Result(an.type, "mini", r.result, doc, conn);
   }
   async function runNg(eng, doc, conn, an) {
-    const r = await eng.call({ netlist: K.toSpice(K.lower(doc, { conn }), an) });
+    const prims = K.lower(doc, { conn }), ext = prims.some(p => p.t === "EXT");
+    // 読みこんだモデルの書き方によっては ngspice が返事をしなくなるので、待つ時間を決めておく
+    const r = await eng.call({ netlist: K.toSpice(prims, an), compat: ext }, ext ? (an.type === "op" ? 15000 : 90000) : 0);
     if (!r.vars || !r.vars.length) throw new K.CircuitError("ngspice が計算を終えられませんでした：" + ((r.errors || []).map(s => s.trim()).filter(Boolean)[0] || "理由は不明です"));
     return new Result(an.type, "ng", r, doc, conn);
   }

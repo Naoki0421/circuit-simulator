@@ -2,6 +2,7 @@
 "use strict";
 (function (root) {
   const G = 20;   // 1マスの大きさ(px)
+  const M = root.Models || require("./models.js");
 
   /* ---------- 数値の読み書き ---------- */
   const SUFFIX = { f: 1e-15, p: 1e-12, n: 1e-9, u: 1e-6, m: 1e-3, k: 1e3, K: 1e3, M: 1e6, G: 1e9, T: 1e12 };
@@ -48,6 +49,11 @@
       "2N3906": { is: 1.4e-15, bf: 180, br: 5, vaf: 19, cje: 8e-12, cjc: 9.7e-12, tf: 1.8e-10, tr: 3.4e-8 } },
   };
 
+  // 読みこんだモデルは、内蔵の型番と区別するために、頭に @ を付けて覚えておく。定義の文は doc.models に入る
+  const isExt = m => typeof m === "string" && m[0] === "@", modelName = m => isExt(m) ? m.slice(1) : m || "";
+  const modelOf = (c, models) => isExt(c.p.model) ? (models || []).find(e => e.name === c.p.model.slice(1)) || null : null;
+  const byHand = p => !p.model, chosen = { k: "model", label: "型番", type: "select", ext: true, opts: [["", "下の数値で決める"]], def: "" };
+
   /* ---------- 部品の定義 ----------
      pins: マス単位の位置 / draw: px 単位の線 / box: 本体の範囲 / tikz: 書き出し用 */
   const LEAD = (a, b = a) => `M-40 0H${-a}M${b} 0H40`;
@@ -90,21 +96,21 @@
     LABEL: { name: "ラベル", key: "n", prefix: "", pins: [[0, 0]], pinNames: [""], box: [-8, -26, 8, 0], params: [{ k: "v", label: "名前（同じ名前はつながる）", def: "VCC", type: "text" }], main: "v",
       text: p => p.v, draw: () => "M0 0V-10M-9-10H9" },
     D: two({ name: "ダイオード", key: "d", prefix: "D", pinNames: ["A", "K"], box: [-12, -13, 12, 13], main: "model",
-      params: [{ k: "model", label: "型番", type: "select", opts: Object.keys(DIODES).map(k => [k, k + (DIODES[k].note ? `（${DIODES[k].note}）` : "")]), def: "1N4148" }],
-      text: p => p.model, draw: () => LEAD(9) + "M9-11V11", fill: DIODE_BODY, tikz: "D" }),
+      params: [{ k: "model", label: "型番", type: "select", ext: true, opts: Object.keys(DIODES).map(k => [k, k + (DIODES[k].note ? `（${DIODES[k].note}）` : "")]), def: "1N4148" }],
+      text: p => modelName(p.model), draw: () => LEAD(9) + "M9-11V11", fill: DIODE_BODY, tikz: "D" }),
     LED: two({ name: "LED", key: "e", prefix: "D", pinNames: ["A", "K"], box: [-12, -26, 16, 13], main: "model",
-      params: [{ k: "model", label: "色", type: "select", opts: Object.keys(LEDS).map(k => [k, k]), def: "赤 (約1.8V)" }],
-      text: p => p.model.split(" ")[0], draw: () => LEAD(9) + "M9-11V11M2-13L9-21M10-10L17-18", fill: DIODE_BODY + "M11-23L10-16L5-20ZM19-20L18-13L13-17Z", tikz: "leD" }),
-    ZD: two({ name: "ツェナー", key: "z", prefix: "D", pinNames: ["A", "K"], box: [-12, -13, 14, 13], main: "v",
-      params: [val("ツェナー電圧", "V", "5.1")], draw: () => LEAD(9) + "M4-11H9V11H14", fill: DIODE_BODY, tikz: "zD" }),
+      params: [{ k: "model", label: "色", type: "select", ext: true, opts: Object.keys(LEDS).map(k => [k, k]), def: "赤 (約1.8V)" }],
+      text: p => isExt(p.model) ? modelName(p.model) : p.model.split(" ")[0], draw: () => LEAD(9) + "M9-11V11M2-13L9-21M10-10L17-18", fill: DIODE_BODY + "M11-23L10-16L5-20ZM19-20L18-13L13-17Z", tikz: "leD" }),
+    ZD: two({ name: "ツェナー", key: "z", prefix: "D", pinNames: ["A", "K"], box: [-12, -13, 14, 13], main: p => p.model ? "model" : "v",
+      params: [chosen, val("ツェナー電圧", "V", "5.1", { when: byHand })], text: p => modelName(p.model) || fmt(parseNum(p.v), "V"), draw: () => LEAD(9) + "M4-11H9V11H14", fill: DIODE_BODY, tikz: "zD" }),
     NPN: bjt("NPN", "NPN トランジスタ", "q", "2SC1815"),
     PNP: bjt("PNP", "PNP トランジスタ", "", "2SA1015"),
     NMOS: mos("NMOS", "NMOS", "m", "2"),
     PMOS: mos("PMOS", "PMOS", "", "-2"),
     OA: { name: "オペアンプ", key: "o", prefix: "U", pins: [[-3, 1], [-3, -1], [3, 0]], pinNames: ["+", "−", "出"], box: [-40, -42, 40, 42], lab: "above",
-      params: [{ k: "vp", label: "電源 ＋側", unit: "V", def: "15" }, { k: "vn", label: "電源 −側", unit: "V", def: "-15" },
-        { k: "gbw", label: "GB積", unit: "Hz", def: "1M" }, { k: "a0", label: "直流の利得", unit: "倍", def: "100k" }, { k: "sr", label: "スルーレート", unit: "V/s", def: "1M" }],
-      text: p => `${p.vp} / ${p.vn} V`, draw: () => "M-60 20H-40M-60-20H-40M40 0H60M-40-42V42L40 0ZM-33-20H-23M-33 20H-23M-28 15V25" },
+      params: [chosen, { k: "vp", label: "電源 ＋側", unit: "V", def: "15" }, { k: "vn", label: "電源 −側", unit: "V", def: "-15" },
+        { k: "gbw", label: "GB積", unit: "Hz", def: "1M", when: byHand }, { k: "a0", label: "直流の利得", unit: "倍", def: "100k", when: byHand }, { k: "sr", label: "スルーレート", unit: "V/s", def: "1M", when: byHand }],
+      text: p => modelName(p.model) || `${p.vp} / ${p.vn} V`, draw: () => "M-60 20H-40M-60-20H-40M40 0H60M-40-42V42L40 0ZM-33-20H-23M-33 20H-23M-28 15V25" },
     SW: two({ name: "スイッチ", key: "s", prefix: "S", box: [-22, -20, 22, 8], main: "ton",
       params: [{ k: "init", label: "はじめ", type: "select", opts: [["off", "開いている"], ["on", "閉じている"]], def: "off" },
         { k: "ton", label: "切りかえる時刻", unit: "s", def: "1m" }, { k: "toff", label: "もどす時刻（0ならもどさない）", unit: "s", def: "0" }],
@@ -121,18 +127,27 @@
   function bjt(t, name, key, model) {
     const npn = t === "NPN";
     return { name, key, prefix: "Q", pins: npn ? [[1, -2], [-2, 0], [1, 2]] : [[1, 2], [-2, 0], [1, -2]], pinNames: ["C", "B", "E"], box: [-20, -24, 28, 24], main: "model",
-      params: [{ k: "model", label: "型番", type: "select", opts: Object.keys(BJT[t]).map(k => [k, k]), def: model },
-        { k: "bf", label: "電流増幅率 hFE（空欄なら型番の値）", unit: "", def: "", optional: true }],
-      text: p => p.model, draw: () => "M-40 0H-6M-6-14V14M-6-6L20-20V-40M-6 6L20 20V40M28 0A24 24 0 1 1-20 0A24 24 0 1 1 28 0",
+      params: [{ k: "model", label: "型番", type: "select", ext: true, opts: Object.keys(BJT[t]).map(k => [k, k]), def: model },
+        { k: "bf", label: "電流増幅率 hFE（空欄なら型番の値）", unit: "", def: "", optional: true, when: p => !isExt(p.model) }],
+      text: p => modelName(p.model), draw: () => "M-40 0H-6M-6-14V14M-6-6L20-20V-40M-6 6L20 20V40M28 0A24 24 0 1 1-20 0A24 24 0 1 1 28 0",
       fill: npn ? "M16.5 18L7.5 18.4L11.6 10.8Z" : "M-2-8.3L3.2-16L7-8.8Z" };
   }
   function mos(t, name, key, vto) {
     const n = t === "NMOS";
-    return { name, key, prefix: "M", pins: n ? [[1, -2], [-2, 0], [1, 2]] : [[1, 2], [-2, 0], [1, -2]], pinNames: ["D", "G", "S"], box: [-20, -20, 24, 20], main: "vto",
-      params: [{ k: "vto", label: "しきい値電圧", unit: "V", def: vto }, { k: "kp", label: "β（電流の流れやすさ）", unit: "A/V²", def: "50m" }, { k: "lambda", label: "λ（チャネル長変調）", unit: "1/V", def: "0.01" }, { k: "cg", label: "ゲート容量", unit: "F", def: "50p" }],
-      text: p => `Vth ${p.vto} V`, draw: () => (n ? "M-40 0H-10" : "M-40 0H-17M-10 0a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0") + "M-10-12V12M-3-15V15M-3-10H20V-40M-3 10H20V40",
+    return { name, key, prefix: "M", pins: n ? [[1, -2], [-2, 0], [1, 2]] : [[1, 2], [-2, 0], [1, -2]], pinNames: ["D", "G", "S"], box: [-20, -20, 24, 20], main: p => p.model ? "model" : "vto",
+      params: [chosen, { k: "vto", label: "しきい値電圧", unit: "V", def: vto, when: byHand }, { k: "kp", label: "β（電流の流れやすさ）", unit: "A/V²", def: "50m", when: byHand }, { k: "lambda", label: "λ（チャネル長変調）", unit: "1/V", def: "0.01", when: byHand }, { k: "cg", label: "ゲート容量", unit: "F", def: "50p", when: byHand }],
+      text: p => modelName(p.model) || `Vth ${p.vto} V`, draw: () => (n ? "M-40 0H-10" : "M-40 0H-17M-10 0a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0") + "M-10-12V12M-3-15V15M-3-10H20V-40M-3 10H20V40",
       fill: n ? "M14 10L5 5.5V14.5Z" : "M3-10L12-14.5V-5.5Z" };
   }
+
+  // 読みこんだ部品を、箱の形で置くための定義（X2〜X20、数字は端子の数）。端子は IC と同じく左上から反時計回り
+  for (let n = 2; n <= 20; n++) {
+    const l = Math.ceil(n / 2), r = n - l, top = -Math.floor((l - 1) / 2), pin = i => i < l ? [-4, top + i] : [4, top + r - 1 - (i - l)], y0 = top * G - 14, y1 = (top + l - 1) * G + 14, ps = Array.from({ length: n }, (_, i) => pin(i));
+    DEFS["X" + n] = { name: "追加した部品", key: "", prefix: "X", pins: ps, pinNames: ps.map((_, i) => String(i + 1)), box: [-60, y0, 60, y1], lab: "above", main: "model",
+      params: [{ k: "model", label: "型番", type: "select", ext: true, opts: [], def: "" }], text: p => modelName(p.model),
+      draw: () => `M-60 ${y0}H60V${y1}H-60Z` + ps.map(([x, y]) => `M${x * G} ${y * G}H${x < 0 ? -60 : 60}`).join("") };
+  }
+  const isBox = type => /^X\d/.test(type);
 
   const defaults = type => Object.fromEntries(DEFS[type].params.map(p => [p.k, p.def]));
   const valueText = c => { const d = DEFS[c.type]; if (d.text) return d.text(c.p); if (!d.params.length) return ""; const p = d.params[0]; const v = parseNum(c.p[p.k]); return isFinite(v) ? fmt(v, p.unit) : c.p[p.k]; };
@@ -200,7 +215,7 @@
     const dots = [...cand].filter(k => deg.get(k) >= 3).map(k => k.split(",").map(Number));
     const open = pinList.filter(q => deg.get(q.p.join()) < 2);
     const loose = [...cand].filter(k => deg.get(k) < 2).map(k => k.split(",").map(Number));
-    return { net, wireNet, geo, dots, open, loose, labels, hasGnd: gnd !== null, count: nets.size, pinList };
+    return { models: doc.models || [], net, wireNet, geo, dots, open, loose, labels, hasGnd: gnd !== null, count: nets.size, pinList };
   }
 
   /* ---------- 計算用の基本要素に変換 ---------- */
@@ -222,6 +237,8 @@
   // 電流を測る端子。残りの端子の電流は、ここから計算できる
   const SENSE = { I: [0], C: [0], D: [0], LED: [0], ZD: [0], SW: [0], NPN: [0, 1], PNP: [0, 1], NMOS: [0, 1], PMOS: [0, 1], OA: [2], XF: [0, 2], POT: [0, 2] };
 
+  for (const t in DEFS) if (isBox(t)) SENSE[t] = DEFS[t].pins.map((_, i) => i);
+
   function lower(doc, { sense = true, conn = connect(doc), node = n => n, id = c => "c" + c.id } = {}) {
     const prims = [];
     for (const c of doc.comps) {
@@ -231,6 +248,12 @@
       const N = (k, what) => { const v = num(p[k], nm); return what ? pos(v, nm, what) : v; };
       if (sense) for (const i of SENSE[c.type] || []) { const inner = `${I}#s${i}`; prims.push({ t: "V", id: `${I}#s${i}`, n: [n[i], inner], src: { kind: "dc", dc: 0 } }); n[i] = inner; }
       const add = (t, suf, nn, o) => prims.push(Object.assign({ t, id: suf ? `${I}#${suf}` : I, n: nn, c: c.id }, o));
+      if (isBox(c.type) || isExt(p.model)) {                          // 読みこんだモデル
+        const e = modelOf(c, doc.models), o = n.slice(); if (!e) throw new CircuitError(isExt(p.model) ? `${nm} のモデル「${modelName(p.model)}」が見つかりません。「ほかの型番を使う」から、もう一度追加してみてください。` : `${nm} の型番を選んでください。`);
+        if (!M.fits(e, c.type)) throw new CircuitError(`${nm} に、モデル「${e.name}」は使えません。端子の割り当てを見直すか、別のモデルを選んでみてください。`);
+        if (c.type === "OA") { const vp = N("vp"), vn = N("vn"); if (vp <= vn) throw new CircuitError(`${nm} の電源は、＋側を−側より高くしてください。`); o.push(`${I}#vp`, `${I}#vn`); add("V", "vp", [o[3], "0"], { src: { kind: "dc", dc: vp } }); add("V", "vn", [o[4], "0"], { src: { kind: "dc", dc: vn } }); }
+        add("EXT", "", M.order(e, o, j => `${I}#nc${j}`), { e, name: nm }); continue;
+      }
       switch (c.type) {
         case "R": case "C": add(c.type, "", n, { v: N("v", d.params[0].label) }); break;
         case "L": add("L", "", sense ? [n[0], `${I}#r`] : n, { v: N("v", "インダクタンス") }); if (sense) add("R", "rs", [`${I}#r`, n[1]], { v: 1e-3 }); break;   // LTspice と同じく 1mΩ の巻線抵抗をもたせる
@@ -270,9 +293,19 @@
   }
   const strip = ({ note, ...m }) => m;
 
+  // 読みこんだモデルを、自作エンジンの要素に開く
+  function expand(prims) {
+    return prims.flatMap(p => { if (p.t !== "EXT") return [p]; try { return M.mini(p.e, p.id, p.n); } catch (e) { if (e instanceof M.ModelError) throw new CircuitError(`${p.name} のモデル「${p.e.name}」は、自作エンジンでは計算できません（${e.message}）。`); throw e; } });
+  }
+  // 自作エンジンで計算できない部品があれば、その説明を返す
+  function needsNg(doc) {
+    for (const c of doc.comps) { const e = modelOf(c, doc.models); if (!e) continue; const i = M.info(e); if (i.mini === "no" && i.ng) return { c, e, why: i.why }; }
+    return null;
+  }
+
   // 部品の各端子に流れ込む電流。get(name) は測定した電流、v(i) は端子電圧
   function pinCurrents(c, get, v) {
-    const I = "c" + c.id, s = i => get(`${I}#s${i}`);
+    const I = "c" + c.id, s = i => get(`${I}#s${i}`); if (isBox(c.type)) return DEFS[c.type].pins.map((_, i) => s(i));
     switch (c.type) {
       case "R": { const i = (v(0) - v(1)) / parseNum(c.p.v); return [i, -i]; }
       case "V": case "L": { const i = get(I); return [i, -i]; }
@@ -286,6 +319,8 @@
   }
 
   /* ---------- SPICE ネットリスト ---------- */
+  // 定義の文を、.model や .subckt ごとのかたまりに分ける（同じものを2回書き出さないため）
+  function blocks(text) { const o = []; let d = 0, a = []; for (const l of text.split("\n")) { a.push(l); if (/^\s*\.subckt/i.test(l)) d++; if (/^\s*\.ends/i.test(l)) d--; if (d <= 0 && !/^\s*\*/.test(l)) { o.push(a.join("\n")); a = []; } } if (a.length) o.push(a.join("\n")); return o; }
   const E = v => { const s = Number(v).toPrecision(9); return String(Number(s)); };
   function toSpice(prims, an, { title = "circuit", plain, comment } = {}) {
     const L = ["* " + title.replace(/[^\x20-\x7e]/g, "?")], models = new Map(), S = s => s.replace(/#/g, "_");
@@ -293,6 +328,11 @@
     const model = (kind, obj) => {
       const body = `${kind}(${Object.entries(obj).filter(([, v]) => v).map(([k, v]) => `${k}=${E(v)}`).join(" ")})`;
       if (!models.has(body)) models.set(body, "MOD" + (models.size + 1)); return models.get(body);
+    };
+    // 読みこんだモデル。計算用は ngspice に合わせて書き直し、書き出し用（plain）は元の文のまま
+    const ext = new Map(), use = p => {
+      if (!ext.has(p.e)) { if (plain) ext.set(p.e, { name: p.e.name, lines: [p.e.text.trim()] }); else try { ext.set(p.e, M.ngText(p.e, `k${ext.size}_`)); } catch (e) { if (e instanceof M.ModelError) throw new CircuitError(`${p.name} のモデル「${p.e.name}」は計算できません（${e.message}）。`); throw e; } }
+      return ext.get(p.e).name;
     };
     const src = s => {
       let r = `DC ${E(s.dc)}`; if (s.ac) r += ` AC ${E(s.ac)}`;
@@ -302,6 +342,10 @@
     };
     for (const p of prims) {
       const n = p.n.map(S), letter = { XF: "L", SW: "S", T: "B", D: "D" }[p.t] || p.t, raw = S(p.id);
+      if (p.t === "EXT") {
+        const l = M.isSub(p.e) ? "X" : { D: "D", NPN: "Q", PNP: "Q" }[p.e.kind] || "M", bulk = l === "M" && !/VDMOS/i.test(p.e.text) ? " " + n[2] : "";
+        L.push(`${raw[0].toUpperCase() === l && !/^c\d/.test(raw) ? raw : `${l}_${raw}`} ${n.join(" ")}${bulk} ${use(p)}`); continue;
+      }
       const nm = raw[0].toUpperCase() === letter && !/^c\d/.test(raw) ? raw : `${letter}_${raw}`;
       switch (p.t) {
         case "R": case "C": case "L": L.push(`${nm} ${n[0]} ${n[1]} ${E(p.v)}`); break;
@@ -319,6 +363,7 @@
       }
     }
     for (const [body, name] of models) L.push(`.model ${name} ${body}`);
+    if (plain) { const seen = new Set(); for (const { lines } of ext.values()) for (const b of blocks(lines[0])) if (!seen.has(b)) { seen.add(b); L.push(b); } } else for (const { lines } of ext.values()) L.push(...lines);
     if (!plain) L.push(".options reltol=1e-4 rshunt=1e12");
     if (an.type === "op") L.push(".op");
     if (an.type === "tran") L.push(`.tran ${E(an.tstop / 1000)} ${E(an.tstop)} 0 ${E(an.tmax)}${an.uic ? " uic" : ""}`);
@@ -328,6 +373,6 @@
     return L.join("\n");
   }
 
-  const api = { G, DEFS, DIODES, LEDS, BJT, parseNum, fmt, defaults, valueText, xform, pinPos, pins, bbox, onSeg, onWire, connect, lower, pinCurrents, toSpice, CircuitError, SENSE };
+  const api = { Models: M, G, DEFS, DIODES, LEDS, BJT, parseNum, fmt, defaults, valueText, xform, pinPos, pins, bbox, onSeg, onWire, connect, lower, pinCurrents, toSpice, CircuitError, SENSE, isExt, isBox, modelName, modelOf, needsNg, expand };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Ckt = api;
 })(typeof self !== "undefined" ? self : globalThis);

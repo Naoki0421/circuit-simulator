@@ -13,6 +13,15 @@
     return `<g transform="${t}"><path d="${d.draw(st, c.p)}" fill="none" stroke="${T.ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>${d.fill ? `<path d="${d.fill}" fill="${T.ink}"/>` : ""}</g>`;
   }
 
+  // 読みこんだ部品（箱）の、端子の名前。回しても読めるように、向きを合わせて書く
+  function pinTexts(c, conn, T) {
+    const e = K.modelOf(c, conn && conn.models), names = e ? K.Models.pinNames(e) : DEFS[c.type].pinNames, cut = s => width(s) > 50 ? [...s].slice(0, 6).join("") + "…" : s;
+    return DEFS[c.type].pins.map(([x, y], i) => {
+      const s = x < 0 ? -1 : 1, [px, py] = K.xform(c, [s * 55, y * G]), [dx] = K.xform(c, [-s, 0]), a = dx > 0 || (dx === 0 && K.xform(c, [-s, 0])[1] > 0) ? "start" : "end";
+      return `<text transform="translate(${c.x * G + px} ${c.y * G + py})${dx ? "" : " rotate(90)"}" y="4" text-anchor="${a}" font-size="11" fill="${T.soft}">${esc(cut(names[i]))}</text>`;
+    }).join("");
+  }
+
   // 名前と値を、本体や端子に重ならない場所に並べる（回転しても文字は横向きのまま）
   function texts(c, extra = []) {
     if (c.type === "GND") return [];
@@ -40,7 +49,8 @@
       return vbe < 0.5 && vbc < 0.5 ? "遮断" : vbe < 0.5 ? "逆活性" : vbc > 0.4 ? "飽和" : "活性";
     }
     if (c.type === "NMOS" || c.type === "PMOS") {
-      const s = c.type === "NMOS" ? 1 : -1, ov = s * (v(1) - v(2) - K.parseNum(c.p.vto)), vds = s * (v(0) - v(2));
+      const s = c.type === "NMOS" ? 1 : -1, e = K.modelOf(c, conn.models), vto = e ? K.Models.vto(e) : K.parseNum(c.p.vto), ov = s * (v(1) - v(2) - vto), vds = s * (v(0) - v(2));
+      if (!isFinite(vto)) return "";                                    // .subckt の中のしきい値は分からない
       return ov <= 0 ? "遮断" : vds >= ov ? "飽和" : "線形";
     }
     return "";
@@ -54,7 +64,7 @@
       return [Math.abs(i) < 1e-10 ? "0 A" : `${ar} ${f3(Math.abs(i), "A")}`];
     }
     if ("NPN PNP".includes(c.type)) return [`Ic ${f3(Math.abs(at.i(c.id, 0)), "A")}`, `Vce ${f3(v(0) - v(2), "V")}`, `${region(c, at, conn)}領域`];
-    if ("NMOS PMOS".includes(c.type)) return [`Id ${f3(Math.abs(at.i(c.id, 0)), "A")}`, `Vds ${f3(v(0) - v(2), "V")}`, `${region(c, at, conn)}領域`];
+    if ("NMOS PMOS".includes(c.type)) return [`Id ${f3(Math.abs(at.i(c.id, 0)), "A")}`, `Vds ${f3(v(0) - v(2), "V")}`, ...(region(c, at, conn) ? [`${region(c, at, conn)}領域`] : [])];
     if (c.type === "OA") return [`出力 ${f3(-at.i(c.id, 2), "A")}`];
     return [];
   }
@@ -126,7 +136,7 @@
     for (const c of doc.comps) {
       const s = sel.has("c" + c.id), b = K.bbox(c); busy.push(b);
       if (s) out.push(`<rect x="${b[0] - 5}" y="${b[1] - 5}" width="${b[2] - b[0] + 10}" height="${b[3] - b[1] + 10}" rx="9" fill="${T.sel}" fill-opacity=".14" stroke="${T.sel}" stroke-opacity=".55"/>`);
-      out.push(symbol(c, T, o.box));
+      out.push(symbol(c, T, o.box)); if (K.isBox(c.type)) out.push(pinTexts(c, conn, T));
       for (const t of texts(c, notes.get(c.id))) {
         busy.push(rectOf(t));
         if (o.editing === c.id && t.k === "value") continue;

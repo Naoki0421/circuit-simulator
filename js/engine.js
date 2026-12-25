@@ -132,20 +132,21 @@
       this.nNodes = this.labels.length;
       for (const d of this.devs) {
         d.br = [];
-        const nb = { V: 1, L: 1, E: 1, XF: 2 }[d.t] || 0;
+        const nb = { V: 1, L: 1, E: 1, XF: 2, P: d.out === "V" ? 1 : 0 }[d.t] || 0;
         for (let i = 0; i < nb; i++) { d.br.push(this.labels.length); this.labels.push({ kind: "i", name: d.id + (i ? "#2" : "") }); }
         if (nb) this.branch.set(d.id, d.br[0]);
         if (nb > 1) this.branch.set(d.id + "#2", d.br[1]);
       }
+      for (const d of this.devs) if (d.t === "P") for (const c of d.ctl) if (c.i) { c.b = this.branch.get(c.i); if (c.b === undefined) throw new SimError("電流を測る電圧源が、部品のモデルの中に見つかりません。"); }
       const n = this.n = this.labels.length;
       if (!n) throw new SimError("部品がまだつながっていません。");
       this.A = new Float64Array(n * n); this.b = new Float64Array(n);
       let q = 0;
-      for (const d of this.devs) { d.q = q; q += { C: 1, L: 1, XF: 2, D: 1, Q: 2 }[d.t] || 0; }
+      for (const d of this.devs) { d.q = q; q += { C: 1, CG: 1, L: 1, XF: 2, D: 1, Q: 2 }[d.t] || 0; }
       this.nq = q;
       this.q = Array.from({ length: 4 }, () => new Float64Array(q));    // 電荷・磁束の履歴
       this.iq = [new Float64Array(q), new Float64Array(q)];             // その時間微分
-      this.nonlinear = this.devs.some(d => "DQMT".includes(d.t));
+      this.nonlinear = this.devs.some(d => ["D", "Q", "M", "T", "P", "CG"].includes(d.t));
       this.stats = { iterations: 0, points: 0, rejected: 0 };
     }
 
@@ -160,15 +161,18 @@
         add({ t: "D", id: p.id, n: [a, n[1]], m, vte, vcrit: vte * Math.log(vte / (Math.SQRT2 * m.is)),
           bv: m.bv ? m.bv - vte * Math.log(Math.max(1, m.ibv / m.is)) : 0, v: 0 });
       } else if (p.t === "Q") {
-        const m = Object.assign({ is: 1e-16, bf: 100, br: 1, vaf: 0, cje: 0, cjc: 0, tf: 0, tr: 0 }, p.m);
-        add({ t: "Q", id: p.id, n, pol: p.pol, m, vcrit: VT * Math.log(VT / (Math.SQRT2 * m.is)), vbe: 0, vbc: 0 });
+        const m = Object.assign({ is: 1e-16, bf: 100, nf: 1, br: 1, nr: 1, vaf: 0, var: 0, ikf: 0, ikr: 0, ise: 0, ne: 1.5, isc: 0, nc: 2, rb: 0, rc: 0, re: 0, cje: 0, vje: 0.75, mje: 0.33, cjc: 0, vjc: 0.75, mjc: 0.33, tf: 0, tr: 0 }, p.m);
+        ["rc", "rb", "re"].forEach((r, i) => { if (m[r] > 0) { const a = node(`${p.id}#${r}`); add({ t: "R", id: `${p.id}#${r}`, n: [n[i], a], v: m[r] }); n[i] = a; } });
+        add({ t: "Q", id: p.id, n, pol: p.pol, m, vcrit: m.nf * VT * Math.log(m.nf * VT / (Math.SQRT2 * m.is)), vbe: 0, vbc: 0 });
       } else if (p.t === "M") {
         const m = Object.assign({ vto: 1, kp: 1e-3, lambda: 0 }, p.m);
         add({ t: "M", id: p.id, n, pol: p.pol, m, vgs: 0, vds: 0 });
-        const j = { is: 1e-14, n: 1, cjo: 0, vj: 1, m: 0.5, tt: 0 };   // MOSFET の中にあるボディダイオード
+        if (m.bd === false) return;
+        const j = Object.assign({ is: 1e-14, n: 1, cjo: 0, vj: 1, m: 0.5, tt: 0 }, m.bd), vte = j.n * VT;   // MOSFET の中にあるボディダイオード
         const dn = p.pol > 0 ? [n[2], n[0]] : [n[0], n[2]];
-        add({ t: "D", id: p.id + "#bd", n: dn, m: j, vte: VT, vcrit: VT * Math.log(VT / (Math.SQRT2 * j.is)), bv: 0, v: 0 });
-      } else add(Object.assign({}, p, { n }));
+        add({ t: "D", id: p.id + "#bd", n: dn, m: j, vte, vcrit: vte * Math.log(vte / (Math.SQRT2 * j.is)), bv: 0, v: 0 });
+      } else if (p.t === "P") add(Object.assign({}, p, { n, ctl: p.ctl.map(c => c.v ? { v: c.v.map(node) } : { i: c.i }) }));
+      else add(Object.assign({}, p, { n }));
     }
 
     /* ---------- スタンプ（方程式に部品を書きこむ） ---------- */
@@ -211,6 +215,11 @@
             this.g(p, m, 1 / (on !== !!d.inv ? d.ron : d.roff)); break;
           }
           case "C": { const v = V(p) - V(m); this.capacitor(d.q, p, m, d.v * v, d.v, v); break; }
+          case "CG": {                                          // パワーMOSFETの、電圧で変わるゲート・ドレイン間の容量
+            const { s: k, y, a, pol } = d, v = pol * (V(p) - V(m)), z = a * v;
+            const q = y * v + (v > 0 ? k / a * (Math.abs(z) + Math.log((1 + Math.exp(-2 * Math.abs(z))) / 2)) : k * (v * Math.atan(z) - Math.log(1 + z * z) / (2 * a)));
+            this.capacitor(d.q, p, m, pol * q, y + k * (v > 0 ? Math.tanh(z) : Math.atan(z)), pol * v); break;
+          }
           case "V": case "E":
             this.at(p, br, 1); this.at(m, br, -1); this.at(br, p, 1); this.at(br, m, -1);
             if (d.t === "E") { this.at(br, d.n[2], -d.gain); this.at(br, d.n[3], d.gain); }
@@ -236,6 +245,17 @@
             const vc = V(d.n[2]) - V(d.n[3]), th = Math.tanh(d.gm * vc / d.imax);
             const i = d.imax * th, g = d.gm * (1 - th * th);
             this.gm(p, m, d.n[2], d.n[3], g); this.cur(p, m, i - g * vc); break;
+          }
+          case "P": {                                           // ほかの場所の電圧や電流の多項式で決まる電源
+            const u = d.ctl.map(c => c.v ? V(c.v[0]) - V(c.v[1]) : x[c.b]), g = u.map(() => 0); let f = 0;
+            for (const [k, t] of d.terms) { f += (t.length ? 1 : sc) * t.reduce((a, j) => a * u[j], k); t.forEach((j, q) => { g[j] += t.reduce((a, l, r) => r === q ? a : a * u[l], k); }); }
+            const rest = f - u.reduce((a, v, j) => a + g[j] * v, 0);
+            if (d.out === "V") { this.at(p, br, 1); this.at(m, br, -1); this.at(br, p, 1); this.at(br, m, -1); b[br] += rest; } else this.cur(p, m, rest);
+            d.ctl.forEach((c, j) => {
+              if (d.out === "V") { if (c.v) { this.at(br, c.v[0], -g[j]); this.at(br, c.v[1], g[j]); } else this.at(br, c.b, -g[j]); }
+              else if (c.v) this.gm(p, m, c.v[0], c.v[1], g[j]); else { this.at(p, c.b, g[j]); this.at(m, c.b, -g[j]); }
+            });
+            break;
           }
           case "D": this.diode(d, V(p) - V(m)); break;
           case "Q": this.bjt(d, V); break;
@@ -272,22 +292,25 @@
       const [c, b, e] = d.n, s = d.pol, m = d.m;
       let vbe = s * (V(b) - V(e)), vbc = s * (V(b) - V(c)), l1 = false, l2 = false;
       if (this.initJ) { vbe = d.vcrit; vbc = 0; l1 = true; }
-      else { [vbe, l1] = pnjlim(vbe, d.vbe, VT, d.vcrit); [vbc, l2] = pnjlim(vbc, d.vbc, VT, d.vcrit); }
+      else { [vbe, l1] = pnjlim(vbe, d.vbe, m.nf * VT, d.vcrit); [vbc, l2] = pnjlim(vbc, d.vbc, m.nr * VT, d.vcrit); }
       if (l1 || l2) this.limited = true;
       d.vbe = vbe; d.vbc = vbc;
-      const [ef, df] = expLim(vbe / VT), [er, dr] = expLim(vbc / VT);
-      const cf = m.is * (ef - 1), gf = m.is * df / VT, cr = m.is * (er - 1), gr = m.is * dr / VT;
-      const k = m.vaf ? 1 - vbc / m.vaf : 1, dk = m.vaf ? -1 / m.vaf : 0;   // アーリー効果
-      const ict = (cf - cr) * k;
-      const ibe = cf / m.bf + GMIN * vbe, gbe = gf / m.bf + GMIN, ibc = cr / m.br + GMIN * vbc, gbc = gr / m.br + GMIN;
-      const gmf = gf * k, gmr = -gr * k + (cf - cr) * dk;                    // d(ict)/d(vbe), d(ict)/d(vbc)
+      const junction = (is, n, v) => { const [x, dx] = expLim(v / (n * VT)); return [is * (x - 1), is * dx / (n * VT)]; };
+      const [cf, gf] = junction(m.is, m.nf, vbe), [cr, gr] = junction(m.is, m.nr, vbc);
+      const [ce2, ge2] = m.ise ? junction(m.ise, m.ne, vbe) : [0, 0], [cc2, gc2] = m.isc ? junction(m.isc, m.nc, vbc) : [0, 0];   // 小電流で hFE を下げる、漏れの電流
+      // ベースの電荷 qb。アーリー効果(vaf, var)と、大電流で hFE が下がる効果(ikf, ikr)が入る
+      const ia = m.vaf ? 1 / m.vaf : 0, ib = m.var ? 1 / m.var : 0, kf = m.ikf ? 1 / m.ikf : 0, kr = m.ikr ? 1 / m.ikr : 0;
+      const q1 = 1 / (1 - vbc * ia - vbe * ib), sq = Math.sqrt(Math.max(1e-6, 1 + 4 * (cf * kf + cr * kr))), qb = q1 * (1 + sq) / 2;
+      const qbe = q1 * (qb * ib + kf * gf / sq), qbc = q1 * (qb * ia + kr * gr / sq);
+      const ict = (cf - cr) / qb, gmf = (gf - ict * qbe) / qb, gmr = -(gr + ict * qbc) / qb;      // d(ict)/d(vbe), d(ict)/d(vbc)
+      const ibe = cf / m.bf + ce2 + GMIN * vbe, gbe = gf / m.bf + ge2 + GMIN, ibc = cr / m.br + cc2 + GMIN * vbc, gbc = gr / m.br + gc2 + GMIN;
       // 極性 s をかけると、コンダクタンスはそのまま、電流だけ符号が変わる
       this.g(b, e, gbe); this.cur(b, e, s * (ibe - gbe * vbe));
       this.g(b, c, gbc); this.cur(b, c, s * (ibc - gbc * vbc));
       this.gm(c, e, b, e, gmf); this.gm(c, e, b, c, gmr);
       this.cur(c, e, s * (ict - gmf * vbe - gmr * vbc));
-      const [qe, ce] = depletion(vbe, m.cje, 0.75, 0.33), [qc, cc] = depletion(vbc, m.cjc, 0.75, 0.33);
-      this.capacitor(d.q, b, e, s * (m.tf * cf + qe), m.tf * gf + ce, s * vbe);
+      const [qe, ce] = depletion(vbe, m.cje, m.vje, m.mje), [qc, cc] = depletion(vbc, m.cjc, m.vjc, m.mjc);
+      this.capacitor(d.q, b, e, s * (m.tf * cf / qb + qe), m.tf * (gf - cf / qb * qbe) / qb + ce, s * vbe);
       this.capacitor(d.q + 1, b, c, s * (m.tr * cr + qc), m.tr * gr + cc, s * vbc);
     }
 
@@ -302,7 +325,12 @@
       d.vgs = vgs; d.vds = vds;
       const rev = vds < 0, vd = Math.abs(vds), vov = (rev ? vgs - vds : vgs) - vto, k = kp * (1 + lambda * vd);
       let i = 0, gm = 0, gds = 0;
-      if (vov > 0) {
+      if (d.m.power) {                                          // パワーMOSFET(VDMOS): しきい値の近くのなだらかさ、線形領域と大電流の補正
+        const { theta, sub, shift, mtr } = d.m, t1 = 1 + theta * Math.max(0, vov), kk = k / t1, dk = vov > 0 ? -kk * theta / t1 : 0, z = (vov - shift) / sub;
+        const u = z > 40 ? sub * z : sub * Math.log1p(Math.exp(z)), du = 1 / (1 + Math.exp(-z)), w = vd * mtr, kl = kp * lambda / t1;
+        const f = u <= w ? u * u / 2 : w * (u - w / 2);
+        i = kk * f; gm = dk * f + kk * du * (u <= w ? u : w); gds = kl * f + (u <= w ? 0 : kk * mtr * (u - w));
+      } else if (vov > 0) {
         if (vov <= vd) { i = k * vov * vov / 2; gm = k * vov; gds = kp * lambda * vov * vov / 2; }
         else { const f = vd * (vov - vd / 2); i = k * f; gm = k * vd; gds = k * (vov - vd) + kp * lambda * f; }
       }

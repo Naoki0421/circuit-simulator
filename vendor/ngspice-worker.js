@@ -2400,7 +2400,7 @@ var a = "", o = class t {
 					try {
 						this.dataRaw = r.FS?.readFile("out.raw") ?? /* @__PURE__ */ new Uint8Array(), this.results = i(this.dataRaw), this.results = i(this.dataRaw), this.outputEvent(this.output), this.runPromiseResolve &&= (this.runPromiseResolve(this.results), null);
 					} catch (e) {
-						this.log_debug(e);
+						this.results = {}, this.runPromiseResolve &&= (this.runPromiseResolve(this.results), null);
 					}
 					this.log_debug("output completed");
 				}
@@ -2459,10 +2459,13 @@ var a = "", o = class t {
 const sim = new o();
 let chain = sim.start().then(() => self.postMessage({ ready: true, info: sim.getInitInfo() }), e => self.postMessage({ fatal: String(e) }));
 self.onmessage = ev => {
-  const { id, netlist } = ev.data;
+  const { id, netlist, compat } = ev.data;
   chain = chain.then(async () => {
     try {
       sim.setNetList(netlist);
+      // メーカーのモデルは PSpice の書き方が多いので、そのときだけ互換モードにする
+      sim.commandList.splice(1, 0, "set ngbehavior=" + (compat ? "psa" : "all"));
+      try { sim.spiceModule.FS.unlink("/out.raw"); } catch {}   // 失敗したときに、前の答えを読まないように
       const r = await sim.runSim();
       const errors = sim.getError().slice();
       if (!r.data || !r.data.length) return self.postMessage({ id, errors, info: sim.getInfo() });

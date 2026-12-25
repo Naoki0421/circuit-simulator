@@ -3,15 +3,18 @@
 {
 const { DEFS, parseNum, fmt } = Ckt, $ = id => document.getElementById(id), esc = Draw.esc, STORE = "ckt-sim-v1";
 const S = { eng: "mini", showV: true, showI: true, box: false, cursors: [null, null], zoom: null, runs: [], op: null, tab: "tran", fft: false };
-let ed, token = 0, spec = null, geo = null, playing = 0;
+let ed, mods, token = 0, spec = null, geo = null, playing = 0;
 
 /* ---------- 計算エンジン ---------- */
 const mini = new Sim.Engine("js/engine.js");
 const NG_SIZE = 8253273;
 const ng = new Sim.Engine("vendor/ngspice-worker.js", got => { if (S.waitNg) say(`ngspice を読みこんでいます… ${Math.min(99, Math.round(got / NG_SIZE * 100))}%（はじめの1回だけです）`); });
 
+// 自作エンジンで扱えないモデルが図にあるとき(S.why)は、選んだエンジンに関わらず ngspice で計算する
+const eng = () => S.why ? "ng" : S.eng;
+
 /* ---------- 保存 ---------- */
-const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ doc: ed.doc, ui: { eng: S.eng, showV: S.showV, showI: S.showI, box: S.box, dockH: S.dockH } })); } catch {} };
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ doc: mods.packed(ed.doc), ui: { eng: S.eng, showV: S.showV, showI: S.showI, box: S.box, dockH: S.dockH } })); } catch {} };
 function clean(d) {                                                  // 読みこんだファイルを、使える形だけに整える
   const b = Examples.blank(), int = v => Math.round(Number(v)) || 0, str = v => String(v ?? "").slice(0, 200);
   if (!d || !Array.isArray(d.comps) || !Array.isArray(d.wires)) throw new Error("このアプリの回路ファイルではないようです。");
@@ -20,6 +23,7 @@ function clean(d) {                                                  // 読み�
   b.comps = d.comps.filter(c => Object.hasOwn(DEFS, c.type)).map(c => ({ id: id(c.id), type: c.type, x: int(c.x), y: int(c.y), rot: int(c.rot) & 3, flip: !!c.flip, name: str(c.name), p: Object.fromEntries(DEFS[c.type].params.map(p => [p.k, c.p && c.p[p.k] != null ? str(c.p[p.k]) : p.def])) }));
   b.wires = d.wires.map(w => ({ id: id(w.id), pts: w.pts.map(p => [int(p[0]), int(p[1])]) })).filter(w => w.pts.length > 1);
   b.probes = (d.probes || []).filter(p => ["v", "i", "vd", "p"].includes(p.kind)).map(p => { const c = b.comps.find(c => c.id === int(p.c)); return c && { kind: p.kind, c: c.id, pin: Math.min(DEFS[c.type].pins.length - 1, Math.max(0, int(p.pin))), color: int(p.color) & 7 }; }).filter(Boolean);
+  b.models = (Array.isArray(d.models) ? d.models.slice(0, 200) : []).map(Models.clean).filter(Boolean);
   const a = d.an || {}; if (["tran", "ac", "dc", "op"].includes(a.type)) b.an.type = a.type; for (const k of ["tstop", "f1", "f2", "start", "stop"]) if (a[k] != null) b.an[k] = str(a[k]); b.an.uic = !!a.uic; b.an.src = a.src ? int(a.src) : null;
   const w = d.sweep || {}; b.sweep = { on: !!w.on, c: w.c ? int(w.c) : null, k: str(w.k), values: str(w.values) };
   b.nextId = max + 1; return b;
@@ -27,7 +31,7 @@ function clean(d) {                                                  // 読み�
 
 /* ---------- 計算 ---------- */
 let timer = 0;
-function changed() { save(); clearTimeout(timer); timer = setTimeout(run, 40); $("title").value = ed.doc.title; undoState(); }
+function changed() { mods.sync(); save(); clearTimeout(timer); timer = setTimeout(run, 40); $("title").value = ed.doc.title; undoState(); }
 function variants(doc) {
   const w = doc.sweep, c = doc.comps.find(c => c.id === w.c);
   if (!w.on || !c || doc.an.type === "op") return [{ doc, run: "" }];
@@ -36,6 +40,11 @@ function variants(doc) {
   if (!vals.length || !p) return [{ doc, run: "" }];
   return vals.map(v => ({ run: `${c.name}=${fmt(parseNum(v), p.unit)}`, doc: Object.assign({}, doc, { comps: doc.comps.map(q => q === c ? Object.assign({}, q, { p: Object.assign({}, q.p, { [w.k]: v }) }) : q) }) }));
 }
+async function loadNg(my) {
+  if (ng.w) return true; S.waitNg = true; say("ngspice を読みこんでいます…（はじめの1回だけです）");
+  try { await ng.start(); } catch (e) { S.eng = "mini"; marks(); throw new Error((S.why ? "ngspice を読みこめませんでした。" : "ngspice を読みこめませんでした。自作エンジンにもどしました。") + "（" + e.message + "）"); } finally { S.waitNg = false; }
+  return my === token;
+}
 async function run() {
   const my = ++token, doc = JSON.parse(JSON.stringify(ed.doc)), conn = Ckt.connect(doc);
   const stop = Sim.check(doc, conn);
@@ -43,14 +52,16 @@ async function run() {
   if (mini.jobs.size && S.busySince && Date.now() - S.busySince > 400) mini.failAll("中止");
   S.busySince = Date.now();
   try {
-    const op = await Sim.runMini(mini, doc, conn, { type: "op" }).catch(e => { if (doc.an.type === "op") throw e; return null; }); if (my !== token) return;
+    S.why = Ckt.needsNg(doc); marks();
+    const useNg = eng() !== "mini"; if (S.why && !(await loadNg(my))) return;
+    const op = await (S.why ? Sim.runNg(ng, doc, conn, { type: "op" }) : Sim.runMini(mini, doc, conn, { type: "op" })).catch(e => { if (doc.an.type === "op") throw e; return null; }); if (my !== token) return;
     S.op = op; S.opNg = null; bias();
-    if (S.tab === "inside") { S.inside = await Sim.runMini(mini, doc, conn, { type: "op" }, true); if (my !== token) return; }
-    const an = Sim.analysisOf(doc), vs = variants(doc), runs = [], useNg = S.eng !== "mini";
-    if (useNg && !ng.w) { S.waitNg = true; say("ngspice を読みこんでいます…（はじめの1回だけです）"); try { await ng.start(); } catch (e) { S.eng = "mini"; marks(); throw new Error("ngspice を読みこめませんでした。自作エンジンにもどしました。（" + e.message + "）"); } finally { S.waitNg = false; } if (my !== token) return; }
-    if (an.type === "op") { if (useNg) S.opNg = await Sim.runNg(ng, doc, conn, an); }
+    if (S.tab === "inside") { S.inside = S.why ? null : await Sim.runMini(mini, doc, conn, { type: "op" }, true); if (my !== token) return; }
+    const an = Sim.analysisOf(doc), vs = variants(doc), runs = [];
+    if (useNg && !(await loadNg(my))) return;
+    if (an.type === "op") { if (useNg && !S.why) S.opNg = await Sim.runNg(ng, doc, conn, an); }
     else for (const v of vs) {
-      if (S.eng !== "ng") runs.push({ res: await Sim.runMini(mini, v.doc, conn, an), run: v.run }); if (my !== token) return;
+      if (eng() !== "ng") runs.push({ res: await Sim.runMini(mini, v.doc, conn, an), run: v.run }); if (my !== token) return;
       if (useNg) runs.push({ res: await Sim.runNg(ng, v.doc, conn, an), run: v.run }); if (my !== token) return;
     }
     if (my !== token) return;
@@ -86,14 +97,14 @@ function bias() {
 function pname(p) {
   const c = ed.doc.comps.find(c => c.id === p.c); if (!c) return "?"; const d = DEFS[c.type];
   if (p.kind === "vd") return `V(${c.name}の両端)`; if (p.kind === "p") return `P(${c.name})`;
-  if (p.kind === "i") return /NPN|PNP|MOS/.test(c.type) ? `I${d.pinNames[p.pin].toLowerCase()}(${c.name})` : `I(${c.name})`;
+  if (p.kind === "i") return Ckt.isBox(c.type) ? `I(${c.name}:${p.pin + 1})` : /NPN|PNP|MOS/.test(c.type) ? `I${d.pinNames[p.pin].toLowerCase()}(${c.name})` : `I(${c.name})`;
   const l = ed.conn.labels.get(ed.conn.net.get(`${c.id}:${p.pin}`)); if (l) return `V(${l})`;
   const o = d.pins.length === 2 && ed.conn.net.get(`${c.id}:${1 - p.pin}`) === "0"; return o ? `V(${c.name})` : `V(${c.name}:${d.pinNames[p.pin] || ""})`;
 }
 function build() {
   spec = null; if (!S.runs.length || !ed.doc.probes.length) return;
   const type = S.runs[0].res.kind, panels = new Map(), panel = (id, unit, title, min) => { if (!panels.has(id)) panels.set(id, { unit, title, min, traces: [] }); return panels.get(id).traces; };
-  const labels = [...new Set(S.runs.map(r => r.run))], both = S.eng === "both";
+  const labels = [...new Set(S.runs.map(r => r.run))], both = eng() === "both";
   const fft = S.fft && type === "tran";
   ed.doc.probes.forEach((p, k) => {
     const unit = p.kind === "i" ? "A" : p.kind === "p" ? "W" : "V", name = pname(p); if (type === "ac" && p.kind === "p") return;
@@ -126,7 +137,7 @@ function measureRows() {
   if (!spec) return null; const kind = S.runs[0].res.kind, [a, b] = spec.cursors, fft = S.fft && kind === "tran", h = ["波形"], x0 = spec.x.min, x1 = spec.x.max;
   if (a != null) h.push("A"); if (b != null) h.push("B", "B−A");
   if (kind === "tran" && !fft) h.push("最大", "最小", "振れ幅", "平均", "実効値", "周波数"); else if (kind === "dc") h.push("最小", "最大"); else if (fft) h.push("いちばん大きい成分", "ひずみ率"); else h.push("いちばん大きいところ", "−3dBの周波数");
-  if (S.eng === "both") h.push("2つの差");
+  if (eng() === "both") h.push("2つの差");
   const rows = [h];
   for (const p of spec.panels) for (const t of p.traces) {
     if (p.unit === "°" && a == null) continue; const r = [{ t }], u = p.unit; r[0].name = t.name + (p.unit === "°" ? " 位相" : "") + (t.run ? " " + t.run : "");
@@ -137,7 +148,7 @@ function measureRows() {
     else { let k = 0; t.y.forEach((v, i) => { if (v > t.y[k]) k = i; }); r.push(`${uv(t.y[k], u)}（${fmt(t.x[k], "Hz", 3)}）`);
       if (fft) { const d = t.thd; r.push(isFinite(d) ? d.toFixed(2) + " %" : "–"); }
       else { const lim = t.y[k] - 3.0103, cr = []; for (let i = 1; i < t.y.length; i++) if ((t.y[i - 1] - lim) * (t.y[i] - lim) < 0) cr.push(t.x[i - 1] * Math.pow(t.x[i] / t.x[i - 1], (lim - t.y[i - 1]) / (t.y[i] - t.y[i - 1]))); r.push(cr.slice(0, 2).map(f => fmt(f, "Hz", 3)).join(" / ") || "–"); } }
-    if (S.eng === "both") {
+    if (eng() === "both") {
       if (t.res.engine === "ng") r.push(""); else { const o = p.traces.find(q => q.k === t.k && q.res.engine === "ng" && q.run.replace("ngspice", "") === t.run.replace("自作", "")); let s = 0, N = 600; if (o) for (let i = 0; i < N; i++) { const f = i / (N - 1), x = spec.x.log ? S.full.min * Math.pow(S.full.max / S.full.min, f) : S.full.min + (S.full.max - S.full.min) * f; s += (Plot.at(t.x, t.y, x) - Plot.at(o.x, o.y, x)) ** 2; } r.push(o ? "平均 " + uv(Math.sqrt(s / N), u) : "–"); }
     }
     rows.push(r);
@@ -150,7 +161,7 @@ function drawSide() {
   const [a, b] = spec.cursors, u = spec.x.unit;
   let head = a == null ? "図をクリックするとカーソルAが出ます。Shift＋クリックでB。" : `A ${fmt(a, u, 5)}` + (b != null ? `　B ${fmt(b, u, 5)}　間隔 ${fmt(b - a, u, 4)}${u === "s" && b !== a ? `（${fmt(1 / Math.abs(b - a), "Hz")}）` : ""}` : "");
   if (S.fft && S.tab === "tran") head = "正弦波の電源があるときは、そのちょうど整数周期ぶんを分析します。";
-  el.innerHTML = `<p style="margin:2px 0 4px;font-size:13.5px;color:var(--soft)">${esc(head)}</p><table><tr>${rows[0].map(c => `<th>${esc(c)}</th>`).join("")}<th></th></tr>${rows.slice(1).map(r => `<tr><td><span class="sw" style="border-color:var(--s${r[0].t.color});${r[0].t.res.engine === "ng" && S.eng === "both" ? "opacity:.4;" : ""}"></span>${esc(r[0].name)}</td>${r.slice(1).map(c => `<td>${esc(c)}</td>`).join("")}<td><button class="x" data-del="${r[0].t.k}" aria-label="${esc(r[0].name)}を消す">×</button></td></tr>`).join("")}</table>`;
+  el.innerHTML = `<p style="margin:2px 0 4px;font-size:13.5px;color:var(--soft)">${esc(head)}</p><table><tr>${rows[0].map(c => `<th>${esc(c)}</th>`).join("")}<th></th></tr>${rows.slice(1).map(r => `<tr><td><span class="sw" style="border-color:var(--s${r[0].t.color});${r[0].t.res.engine === "ng" && eng() === "both" ? "opacity:.4;" : ""}"></span>${esc(r[0].name)}</td>${r.slice(1).map(c => `<td>${esc(c)}</td>`).join("")}<td><button class="x" data-del="${r[0].t.k}" aria-label="${esc(r[0].name)}を消す">×</button></td></tr>`).join("")}</table>`;
 }
 function opRows() {
   const o = S.op, n = S.opNg, d = ed.doc; if (!o) return null; const names = new Map();
@@ -159,13 +170,14 @@ function opRows() {
   const nets = [["場所", "電圧", ...(n ? ["ngspice"] : [])]], parts = [["部品", "電圧", "電流", "電力", "状態", ...(n ? ["電流 (ngspice)"] : [])]], f = Draw.f3;
   for (const [k, l] of names) if (k !== "0") nets.push([(ed.conn.labels.get(k) ? ed.conn.labels.get(k) + "　" : "") + l.slice(0, 4).join(" ") + (l.length > 4 ? " …" : ""), fmt(at.v(k), "V"), ...(n ? [fmt(n.net(k)[0], "V")] : [])]);
   for (const c of d.comps) {
-    if (!DEFS[c.type].prefix || !o.comps.has(c.id)) continue; const tr = /NPN|PNP|MOS/.test(c.type), v = tr ? o.pinV(c.id, 0)[0] - o.pinV(c.id, 2)[0] : c.type === "OA" ? o.pinV(c.id, 2)[0] : o.diff(c.id)[0], ip = c.type === "OA" ? 2 : 0;
+    if (!DEFS[c.type].prefix || !o.comps.has(c.id)) continue; const tr = /NPN|PNP|MOS/.test(c.type), v = tr ? o.pinV(c.id, 0)[0] - o.pinV(c.id, 2)[0] : c.type === "OA" ? o.pinV(c.id, 2)[0] : Ckt.isBox(c.type) ? NaN : o.diff(c.id)[0], ip = c.type === "OA" ? 2 : 0;
     parts.push([c.name, (tr ? (/MOS/.test(c.type) ? "Vds " : "Vce ") : "") + f(v, "V"), f(o.pinI(c.id, ip)[0], "A"), c.type === "OA" ? "–" : f(o.power(c.id)[0], "W"), Draw.region(c, at, ed.conn) + (tr && !/MOS/.test(c.type) && Math.abs(o.pinI(c.id, 1)[0]) > 1e-9 ? `　hFE ${Math.abs(o.pinI(c.id, 0)[0] / o.pinI(c.id, 1)[0]).toFixed(0)}` : ""), ...(n ? [f(n.pinI(c.id, ip)[0], "A")] : [])]);
   }
   return { nets, parts };
 }
 const tbl = r => `<table><tr>${r[0].map(c => `<th>${esc(c)}</th>`).join("")}</tr>${r.slice(1).map(l => `<tr>${l.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`;
 function insideHtml() {
+  if (S.why) return `<p>ここには、自作エンジンの計算のようすが出ます。いまは ${esc(S.why.c.name)} のモデル「${esc(S.why.e.name)}」が自作エンジンで扱えないため（${esc(S.why.why)}）、表示できません。</p>`;
   const r = S.inside && S.inside.inside; if (!r) return ""; const n = r.labels.length;
   const nm = l => l.kind === "v" ? "V" + l.name.replace(/^n/, "").replace(/^c(\d+)#.*/, (m, i) => { const c = ed.doc.comps.find(c => c.id === +i); return "(" + (c ? c.name : "") + "の内部)"; }) : "I(" + (() => { const m = l.name.match(/^c(\d+)/), c = m && ed.doc.comps.find(c => c.id === +m[1]); return c ? c.name : l.name; })() + ")";
   const g = v => v === 0 ? "·" : Math.abs(v) < 1e-9 ? "≈0" : String(+v.toPrecision(3)), L = r.labels.map(nm);
@@ -205,7 +217,7 @@ function settings() {
   $("settings").innerHTML = h; $("settings").hidden = !h; marks();
 }
 function marks() {
-  document.querySelectorAll("[data-eng]").forEach(b => b.setAttribute("aria-pressed", b.dataset.eng === S.eng)); $("engines").hidden = S.tab === "inside";
+  document.querySelectorAll("[data-eng]").forEach(b => b.setAttribute("aria-pressed", b.dataset.eng === eng())); document.querySelectorAll("[data-eng]:not([data-eng=ng])").forEach(b => { b.disabled = !!S.why; }); $("engNote").hidden = !S.why; $("engNote").textContent = S.why ? `${S.why.c.name} に合わせて、ngspice で計算しています` : ""; $("engNote").title = S.why ? `自作エンジンでは：${S.why.why}` : ""; $("engines").hidden = S.tab === "inside";
   $("showV").setAttribute("aria-pressed", S.showV); $("showI").setAttribute("aria-pressed", S.showI);
   const t = ed.tool; document.querySelectorAll("[data-tool]").forEach(b => b.setAttribute("aria-pressed", b.dataset.tool === t)); document.querySelectorAll("[data-part]").forEach(b => b.setAttribute("aria-pressed", !!t.place && b.dataset.part === t.place));
 }
@@ -265,26 +277,29 @@ function inspector() {
   let h = `<h2>${d.prefix ? `<input id="cname" value="${esc(c.name)}" aria-label="部品の名前" autocomplete="off">` : ""}${esc(d.name)}</h2>`;
   for (const p of d.params) {
     if (p.when && !p.when(c.p)) continue; const v = c.p[p.k];
+    if (p.ext && p.def === "" && !v && !mods.fits(c.type)) continue;      // 追加した部品がないうちは、選ぶらんを出さない
     h += `<label for="p-${p.k}">${esc(p.label)}</label>`;
-    if (p.type === "select") h += `<select id="p-${p.k}" data-p="${p.k}">${p.opts.map(([o, l]) => `<option value="${esc(o)}" ${o === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+    if (p.type === "select") h += `<select id="p-${p.k}" data-p="${p.k}">${(p.ext ? mods.opts(c, p) : p.opts).map(([o, l]) => `<option value="${esc(o)}" ${o === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>` + (p.ext ? mods.note(c) : "");
     else if (p.type === "range") h += `<div class="unit"><input type="range" min="0" max="100" id="p-${p.k}" data-p="${p.k}" value="${esc(v)}"><span>${esc(v)}${p.unit}</span></div>`;
     else h += `<div class="unit"><input id="p-${p.k}" data-p="${p.k}" value="${esc(v)}" autocomplete="off" spellcheck="false">${p.unit ? `<span>${esc(p.unit)}</span>` : ""}</div>`;
     if (p.k === mk && p.type !== "range" && mv > 0) h += `<input type="range" id="tune" min="-100" max="100" value="0" aria-label="${esc(p.label)}をなめらかに変える" title="動かすと、すぐに計算し直します">`;
   }
+  if (d.params.some(p => p.ext)) h += `<button class="mlink" data-act="models">ほかの型番を使う…</button>`;
   h += acts;
   if (d.prefix) { const tr = /NPN|PNP|MOS/.test(c.type), on = (k, pin) => ed.doc.probes.some(p => p.c === c.id && p.kind === k && (pin == null || p.pin === pin)), b = (k, pin, l) => `<button class="chip" data-pr="${k}:${pin ?? 0}" aria-pressed="${on(k, pin)}">${l}</button>`;
-    h += `<label>波形を見る</label><div class="row" style="margin-top:4px">${tr ? b("i", 0, /MOS/.test(c.type) ? "Id" : "Ic") + (/MOS/.test(c.type) ? "" : b("i", 1, "Ib")) : c.type === "OA" ? b("i", 2, "出力電流") : b("i", 0, "電流")}${tr || c.type === "OA" ? "" : b("vd", null, "両端の電圧")}${c.type === "OA" ? "" : b("p", null, "電力")}</div><dl class="read" id="read"></dl>`; }
+    h += `<label>波形を見る</label><div class="row" style="margin-top:4px">${tr ? b("i", 0, /MOS/.test(c.type) ? "Id" : "Ic") + (/MOS/.test(c.type) ? "" : b("i", 1, "Ib")) : c.type === "OA" ? b("i", 2, "出力電流") : Ckt.isBox(c.type) ? d.pins.map((_, k) => b("i", k, `${k + 1}番`)).join("") : b("i", 0, "電流")}${tr || c.type === "OA" || Ckt.isBox(c.type) ? "" : b("vd", null, "両端の電圧")}${c.type === "OA" ? "" : b("p", null, "電力")}</div><dl class="read" id="read"></dl>`; }
   el.innerHTML = h; readout();
 }
 function readout() {
   const el = $("read"), c = selected(); if (!el || !c) return; const at = ed.opts.at; if (!at) { el.innerHTML = ""; return; }
   const v = i => at.v(ed.conn.net.get(`${c.id}:${i}`)), i = k => at.i(c.id, k), f = Draw.f3, r = [];
-  if (c.type === "NPN" || c.type === "PNP") r.push(["Vbe", f(v(1) - v(2), "V")], ["Vce", f(v(0) - v(2), "V")], ["Ib", f(i(1), "A")], ["Ic", f(i(0), "A")], ["Ic ÷ Ib", Math.abs(i(1)) > 1e-10 ? (i(0) / i(1)).toFixed(0) : "–"], ["状態", Draw.region(c, at, ed.conn) + "領域"]);
-  else if (/MOS/.test(c.type)) r.push(["Vgs", f(v(1) - v(2), "V")], ["Vds", f(v(0) - v(2), "V")], ["Id", f(i(0), "A")], ["状態", Draw.region(c, at, ed.conn) + "領域"]);
+  if (c.type === "NPN" || c.type === "PNP") r.push(["Vbe", f(v(1) - v(2), "V")], ["Vce", f(v(0) - v(2), "V")], ["Ib", f(i(1), "A")], ["Ic", f(i(0), "A")], ["Ic ÷ Ib", Math.abs(i(1)) > 1e-10 ? (i(0) / i(1)).toFixed(0) : "–"], ["状態", Draw.region(c, at, ed.conn) + (Draw.region(c, at, ed.conn) ? "領域" : "–")]);
+  else if (/MOS/.test(c.type)) r.push(["Vgs", f(v(1) - v(2), "V")], ["Vds", f(v(0) - v(2), "V")], ["Id", f(i(0), "A")], ["状態", Draw.region(c, at, ed.conn) + (Draw.region(c, at, ed.conn) ? "領域" : "–")]);
+  else if (Ckt.isBox(c.type)) { const e = Ckt.modelOf(c, ed.conn.models), n = e ? Models.pinNames(e) : DEFS[c.type].pinNames; n.forEach((s, k) => r.push([s.slice(0, 14), `${f(v(k), "V")}　${f(i(k), "A")}`])); }
   else if (c.type === "OA") r.push(["＋入力", f(v(0), "V")], ["−入力", f(v(1), "V")], ["出力", f(v(2), "V")], ["出力電流", f(-i(2), "A")]);
   else r.push(["両端の電圧", f(v(0) - v(1), "V")], ["電流", f(i(0), "A")]);
   if (c.type !== "OA") r.push(["電力", f(DEFS[c.type].pins.reduce((s, _, k) => s + v(k) * i(k), 0), "W")]);
-  el.innerHTML = r.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join("");
+  el.innerHTML = r.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("");
 }
 const setParam = (c, k, v, why) => { c.p[k] = v; ed.commit(why || "p" + c.id + k); };
 $("inspector").addEventListener("input", e => {
@@ -297,7 +312,7 @@ $("inspector").addEventListener("input", e => {
 });
 $("inspector").addEventListener("change", e => { const c = selected(); if (!c) return; if (e.target.id === "cname") { const v = e.target.value.trim(); if (v && !ed.doc.comps.some(q => q !== c && q.name === v)) { c.name = v; ed.commit(); settings(); } else { if (v !== c.name) toast("その名前は、もう使われています"); e.target.value = c.name; } } else if (e.target.id !== "tune" && e.target.dataset.p) inspector(); });
 $("inspector").addEventListener("keydown", e => { const c = selected(), k = e.target.dataset.p; if (e.key === "Enter") { e.target.blur(); $("canvas").focus(); } if (!c || !k || e.target.type === "range" || e.target.tagName === "SELECT" || !/Arrow(Up|Down)/.test(e.key)) return; const p = DEFS[c.type].params.find(p => p.k === k), v = parseNum(e.target.value); if (p.type === "text" || !isFinite(v)) return; e.preventDefault(); e.target.value = short(stepE(v, e.key === "ArrowUp" ? 1 : -1)); setParam(c, k, e.target.value); });
-const act = a => { ({ rot: () => ed.turn(), flip: () => ed.turn(true), dup: () => { ed.copy(); ed.paste(); }, del: () => ed.remove(), probeWire: () => { const w = ed.doc.wires.find(w => ed.sel.has("w" + w.id)); if (w) probe({ kind: "wire", w, p: w.pts[0] }); } })[a](); };
+const act = a => { ({ models: () => mods.show(selected()), rot: () => ed.turn(), flip: () => ed.turn(true), dup: () => { ed.copy(); ed.paste(); }, del: () => ed.remove(), probeWire: () => { const w = ed.doc.wires.find(w => ed.sel.has("w" + w.id)); if (w) probe({ kind: "wire", w, p: w.pts[0] }); } })[a](); };
 $("inspector").addEventListener("click", e => { const a = e.target.dataset.act, r = e.target.dataset.pr, c = selected(); if (a) act(a); if (r && c) { const [kind, pin] = r.split(":"); toggle({ kind, c: c.id, pin: +pin }); inspector(); } });
 
 /* ---------- 測る ---------- */
@@ -370,12 +385,14 @@ $("btnExamples").onclick = () => {
 function replaceDoc(d) { const prev = ed.last, st = ed.undoStack; loadDoc(d); ed.undoStack = [...st, prev]; undoState(); }
 $("btnNew").onclick = () => { replaceDoc(Examples.blank()); toast("まっさらにしました。「戻す」で、前の回路にもどれます"); };
 $("btnOpen").onclick = () => $("file").click();
-async function readFile(f) { try { replaceDoc(clean(JSON.parse(await f.text()))); toast("開きました"); } catch (e) { toast(e instanceof SyntaxError ? "このアプリの回路ファイル（.json）を選んでください" : e.message); } }
+async function readFile(f) {
+  if (!/\.json$/i.test(f.name)) { const t = Models.decode(await f.arrayBuffer()); if (!/^\s*\{/.test(t)) return mods.files([f]); }
+  try { replaceDoc(clean(JSON.parse(await f.text()))); toast("開きました"); } catch (e) { toast(e instanceof SyntaxError ? "このアプリの回路ファイル（.json）を選んでください" : e.message); } }
 $("file").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) readFile(f); };
 document.addEventListener("dragover", e => e.preventDefault()); document.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) readFile(f); });
-$("btnHelp").onclick = () => open(head("使い方") + `<p>部品を置いて、線でつなぐと、すぐに計算が始まります。GND（0Vの基準）を1つ置くのを忘れずに。</p><h3>描く</h3><div class="keys">${[["R C L", "抵抗・コンデンサ・コイル"], ["V I G", "電圧源・電流源・GND"], ["D E Z", "ダイオード・LED・ツェナー"], ["Q M O", "NPN・NMOS・オペアンプ"], ["S T N", "スイッチ・トランス・ラベル"], ["スペース", "回す"], ["X", "左右に反転"], ["W", "配線"], ["P", "測る"], ["0", "全体を表示"], ["Ctrl+Z / Y", "戻す・やり直す"], ["Ctrl+C / V / D", "コピー・貼りつけ・複製"], ["Delete", "消す"], ["矢印", "1マス動かす"]].map(([k, t]) => `<div><kbd>${k}</kbd>${t}</div>`).join("")}</div>
+$("btnHelp").onclick = () => { open(head("使い方") + `<p>部品を置いて、線でつなぐと、すぐに計算が始まります。GND（0Vの基準）を1つ置くのを忘れずに。</p><h3>描く</h3><div class="keys">${[["R C L", "抵抗・コンデンサ・コイル"], ["V I G", "電圧源・電流源・GND"], ["D E Z", "ダイオード・LED・ツェナー"], ["Q M O", "NPN・NMOS・オペアンプ"], ["S T N", "スイッチ・トランス・ラベル"], ["スペース", "回す"], ["X", "左右に反転"], ["W", "配線"], ["P", "測る"], ["0", "全体を表示"], ["Ctrl+Z / Y", "戻す・やり直す"], ["Ctrl+C / V / D", "コピー・貼りつけ・複製"], ["Delete", "消す"], ["矢印", "1マス動かす"]].map(([k, t]) => `<div><kbd>${k}</kbd>${t}</div>`).join("")}</div>
 <h3>知っていると楽なこと</h3><ul><li>抵抗などを線の上に置くと、線のあいだに自動で入ります。</li><li>線を引いている途中で部品のキーを押すと、線の先にその部品が付きます。</li><li>部品を動かしても、線はつながったままついてきます。線そのものもドラッグで動かせます。</li><li>値は、図の上でダブルクリックすると書きかえられます。Tab で次の部品へ移ります。</li><li>値は 4.7k、4k7、100n、10u、1M のように書けます。m はミリ、M はメガです。</li><li>値の下のつまみを動かすと、波形や電圧がその場で変わります。</li><li>波形の図をクリックするとカーソルAが出て、その瞬間の電圧と電流が回路図に重なります。</li></ul>
-<h3>計算について</h3><p>「自作」は、このアプリのために書いた計算エンジンです。「ngspice」は、オープンソースの定番SPICEです。「くらべる」で、2つの答えを重ねられます。トランジスタなどのモデルは、学習用に簡略化しています。型番は目安で、メーカーの公式モデルではありません。</p><p><label><input type="checkbox" id="boxR" ${S.box ? "checked" : ""}> 抵抗を箱の形で描く（JIS・IECの記号）</label></p><p style="font-size:13px;color:var(--soft)">ngspice 45.2（BSD-3-Clause ほか）と EEcircuit-engine 1.9.0（MIT）を使っています。ライセンスの全文は vendor/LICENSES.txt にあります。</p>`);
+<h3>計算について</h3><p>「自作」は、このアプリのために書いた計算エンジンです。「ngspice」は、オープンソースの定番SPICEです。「くらべる」で、2つの答えを重ねられます。トランジスタなどのモデルは、学習用に簡略化しています。型番は目安で、メーカーの公式モデルではありません。<button class="mlink" id="helpModels">ほかの型番を使う…</button></p><p><label><input type="checkbox" id="boxR" ${S.box ? "checked" : ""}> 抵抗を箱の形で描く（JIS・IECの記号）</label></p><p style="font-size:13px;color:var(--soft)">ngspice 45.2（BSD-3-Clause ほか）と EEcircuit-engine 1.9.0（MIT）を使っています。ライセンスの全文は vendor/LICENSES.txt にあります。</p>`), $("helpModels").onclick = () => mods.show(); };
 dlg.addEventListener("change", e => { if (e.target.id === "boxR") { S.box = e.target.checked; save(); bias(); } });
 
 /* ---------- 書き出し ---------- */
@@ -388,7 +405,7 @@ async function saveFile(name, data, framedName) {
   const a = document.createElement("a"), u = URL.createObjectURL(data instanceof Blob ? data : new Blob([data])); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); toast("保存しました");
 }
 async function copyText(s) { try { await navigator.clipboard.writeText(s); toast("コピーしました"); } catch { toast("コピーできませんでした"); } }
-function condText() { const a = ed.doc.an, w = ed.doc.sweep, c = ed.doc.comps.find(c => c.id === a.src); return ({ tran: `過渡解析　0〜${fmt(parseNum(a.tstop), "s")}${a.uic ? "（0から始める）" : ""}`, ac: `AC解析　${fmt(parseNum(a.f1), "Hz")}〜${fmt(parseNum(a.f2), "Hz")}`, dc: `DC掃引　${c ? c.name : ""} ${a.start}〜${a.stop}`, op: "動作点" })[a.type] + (w.on && a.type !== "op" ? `　値をふる: ${w.values}` : "") + `　計算: ${{ mini: "自作エンジン", ng: "ngspice", both: "自作エンジンと ngspice" }[S.eng]}`; }
+function condText() { const a = ed.doc.an, w = ed.doc.sweep, c = ed.doc.comps.find(c => c.id === a.src); return ({ tran: `過渡解析　0〜${fmt(parseNum(a.tstop), "s")}${a.uic ? "（0から始める）" : ""}`, ac: `AC解析　${fmt(parseNum(a.f1), "Hz")}〜${fmt(parseNum(a.f2), "Hz")}`, dc: `DC掃引　${c ? c.name : ""} ${a.start}〜${a.stop}`, op: "動作点" })[a.type] + (w.on && a.type !== "op" ? `　値をふる: ${w.values}` : "") + `　計算: ${{ mini: "自作エンジン", ng: "ngspice", both: "自作エンジンと ngspice" }[eng()]}`; }
 function openExport() {
   const d = ed.doc, name = d.title.replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 60) || "circuit", hasV = !!ed.opts.at, wave = spec && S.runs.length;
   const circ = () => Draw.standalone(d, ed.conn, { box: S.box, at: $("exBias") && $("exBias").checked ? ed.opts.at : null, showV: S.showV || !S.showI, showI: S.showI || !S.showV, probes: $("exProbe") && $("exProbe").checked ? d.probes.map(p => Object.assign({}, p, { color: Plot.PRINT.col(p.color || 0) })) : null });
@@ -400,7 +417,7 @@ function openExport() {
     csv: ["波形の数値", "CSV。Excelで開けます", () => saveFile(name + ".csv", Export.csv(Export.waveRows(spec))), null, !wave],
     rep: ["レポート", "HTML。回路図・条件・波形・動作点・部品表を1枚に", () => { const o = opRows(); saveFile(name + "_report.html", Export.report({ doc: d, circuit: circ(), plot: wave ? Export.plotSvg(spec) : "", cond: condText(), op: o && o.parts, measure: measures(), net: netl() })); }],
     net: ["SPICEネットリスト", "ngspice や LTspice で計算の続きができます", () => saveFile(name + ".cir", netl(), name + "_cir.txt"), netl], tex: ["TeXの回路図", "CircuiTikZ。レポートや論文に", () => saveFile(name + ".tex", Export.tikz(d, ed.conn), name + "_tex.txt"), () => Export.tikz(d, ed.conn)],
-    bom: ["部品表", "CSV", () => saveFile(name + "_parts.csv", Export.csv(Export.bomRows(d)))], json: ["回路ファイル", "JSON。あとで「ファイルを開く」から続きを描けます", () => saveFile(name + ".json", JSON.stringify(d, null, 1))],
+    bom: ["部品表", "CSV", () => saveFile(name + "_parts.csv", Export.csv(Export.bomRows(d)))], json: ["回路ファイル", "JSON。あとで「ファイルを開く」から続きを描けます", () => saveFile(name + ".json", JSON.stringify(mods.packed(d), null, 1))],
   };
   open(head("書き出す") + (d.comps.length ? `<div class="row"><label><input type="checkbox" id="exBias" ${hasV && (S.showV || S.showI) ? "checked" : ""} ${hasV ? "" : "disabled"}> 回路図に電圧・電流を入れる</label><label><input type="checkbox" id="exProbe"> 測定の印を入れる</label></div><br>` + Object.entries(items).map(([k, [t, s, , c, off]]) => `<div class="exp"><div><b>${t}</b><small>${off ? "波形が出ているときに使えます" : s}</small></div><div>${c ? `<button class="chip" data-copy="${k}">コピー</button>` : ""}<button class="chip" data-save="${k}" ${off ? "disabled" : ""}>保存</button></div></div>`).join("") : "<p>まだ部品がありません。回路を描いてから、もう一度開いてみてください。</p>"));
   $("dlgBody").onclick = async e => { const s = e.target.dataset.save, c = e.target.dataset.copy; try { if (s) await items[s][2](); if (c) copyText(items[c][3]()); } catch (err) { toast(err.message); } };
@@ -421,6 +438,7 @@ $("undo").onclick = () => { ed.undo(); settings(); }; $("redo").onclick = () => 
 $("zin").onclick = () => ed.zoom(1.25); $("zout").onclick = () => ed.zoom(.8); $("zfit").onclick = () => ed.fit();
 
 /* ---------- はじめ ---------- */
+mods = ModelUI({ ed: () => ed, open, head, toast, changed: () => { ed.commit(); inspector(); }, place: (type, model) => { ed.mouse = null; ed.setTool({ place: type, p: Object.assign(Ckt.defaults(type), { model }) }); $("canvas").focus({ preventScroll: true }); toast("図の上をクリックすると、置けます"); } });
 ed = new Editor($("canvas"), {
   change: () => { if (ed.doc.an.type !== S.tab && S.tab !== "inside") { S.tab = ed.doc.an.type; settings(); } changed(); status(); }, select: () => { inspector(); status(); }, tool: () => { marks(); status(); }, status, probe, editValue, closeInline,
 });

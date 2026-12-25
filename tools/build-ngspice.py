@@ -2,6 +2,7 @@
 使い方: python3 -I build-ngspice.py <eecircuit-engine.mjs> <出力 ngspice-worker.js>
 - 二重に入っている wasm を1つにまとめる / 使わない半導体PDKモデルを空にする
 - fetch(data:) に頼らず wasmBinary を直接わたす
+- 計算に失敗したときも、かならず返事をするようにする
 - ファイル末尾に、アプリとの通信部分を足す"""
 import re, sys
 src, out = sys.argv[1:3]
@@ -17,6 +18,10 @@ assert n == 1
 s, n = re.subn(r'noInitialRun: !0,\n', 'noInitialRun: !0,\n\t\t\tinstantiateWasm: (imports, done) => { WebAssembly.instantiate(decodeWasm(), imports).then(r => done(r.instance), e => self.postMessage({ fatal: String(e) })); return {}; },\n', s, count=1)
 assert n == 1
 s = re.sub(r'"(?:[^"\\\n]|\\.){3000,}"', '""', s)
+# 結果のファイルが無いとき（計算の失敗）に、返事をしないまま止まらないようにする
+old = 'this.log_debug(e);\n\t\t\t\t\t}\n\t\t\t\t\tthis.log_debug("output completed");'
+assert s.count(old) == 1
+s = s.replace(old, 'this.results = {}, this.runPromiseResolve &&= (this.runPromiseResolve(this.results), null);\n\t\t\t\t\t}\n\t\t\t\t\tthis.log_debug("output completed");')
 s = s.replace('export { o as Simulation };', '')
 print('import.meta left:', [s[m.start()-60:m.end()+30] for m in re.finditer(r'import\.meta', s)])
 s = s.replace('import.meta.url', '"file:///"')
@@ -33,10 +38,13 @@ tail = '''
 const sim = new o();
 let chain = sim.start().then(() => self.postMessage({ ready: true, info: sim.getInitInfo() }), e => self.postMessage({ fatal: String(e) }));
 self.onmessage = ev => {
-  const { id, netlist } = ev.data;
+  const { id, netlist, compat } = ev.data;
   chain = chain.then(async () => {
     try {
       sim.setNetList(netlist);
+      // メーカーのモデルは PSpice の書き方が多いので、そのときだけ互換モードにする
+      sim.commandList.splice(1, 0, "set ngbehavior=" + (compat ? "psa" : "all"));
+      try { sim.spiceModule.FS.unlink("/out.raw"); } catch {}   // 失敗したときに、前の答えを読まないように
       const r = await sim.runSim();
       const errors = sim.getError().slice();
       if (!r.data || !r.data.length) return self.postMessage({ id, errors, info: sim.getInfo() });
