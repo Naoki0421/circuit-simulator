@@ -71,6 +71,7 @@
   function png(svg, scale = 2) {
     return new Promise((ok, ng) => {
       const m = svg.match(/ width="([\d.]+)" height="([\d.]+)"/), w = +m[1], h = +m[2], im = new Image(), u = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+      scale = Math.min(scale, 8192 / Math.max(w, h), Math.sqrt(4e7 / (w * h)));   // ブラウザが作れる画像の大きさに収める
       im.onload = () => { const c = document.createElement("canvas"); c.width = Math.round(w * scale); c.height = Math.round(h * scale); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); c.toBlob(b => b ? ok(b) : ng(new Error("画像を作れませんでした")), "image/png"); };
       im.onerror = () => ng(new Error("画像を作れませんでした")); im.src = u;
     });

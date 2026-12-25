@@ -41,11 +41,11 @@
       const yt = p.unit === "°" ? [-720, -630, -540, -450, -360, -270, -180, -90, 0, 90, 180, 270, 360].filter(v => v >= lo && v <= hi) : null;
       for (const v of yt && yt.length > 1 ? yt : ticks(lo, hi, Math.max(2, ph / 34))) o.push(`<path d="M${L} ${Y(v).toFixed(1)}H${L + pw}" stroke="${T.grid}"${v === 0 ? ' stroke-width="2"' : ""}/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12.5" fill="${T.soft}">${esc(p.unit === "dB" || p.unit === "°" ? +v.toFixed(3) + (p.unit === "°" ? "°" : " dB") : fmt(v, p.unit, 4))}</text>`);
       for (const v of xt) o.push(`<path d="M${X(v).toFixed(1)} ${y0}V${y0 + ph}" stroke="${T.grid}"/>`);
-      if (p.title) o.push(`<text x="${L + 8}" y="${y0 + 16}" font-size="12.5" font-weight="700" fill="${T.soft}">${esc(p.title)}</text>`);
       const ends = [];
       o.push(`<g clip-path="url(#${id})" fill="none" stroke-linejoin="round" stroke-linecap="round">`);
       for (const t of p.traces) o.push(`<path d="${path(t.x, t.y, X, Y, x.min, x.max, pw)}" stroke="${T.col(t.color)}" stroke-width="${t.width || 2.2}"${t.dash ? ` stroke-dasharray="${t.dash}"` : ""}${t.alpha ? ` stroke-opacity="${t.alpha}"` : ""}/>`);
       o.push("</g>");
+      if (p.title) o.push(`<text x="${L + 8}" y="${y0 + 16}" font-size="12.5" font-weight="700" fill="${T.soft}" stroke="${T.bg === "none" ? "var(--dock)" : T.bg}" stroke-width="4" paint-order="stroke">${esc(p.title)}</text>`);
       for (const t of p.traces) if (t.tag) {                          // 線の右はしに、名前や値をそえる
         const at = Math.min(t.x.length - 1, t.x.findLastIndex ? t.x.findLastIndex(v => v <= x.max) : t.x.length - 1); if (at < 0) continue;
         let y = Math.max(y0 + 13, Math.min(y0 + ph - 5, Y(t.y[at]) - 6)); while (ends.some(e => Math.abs(e - y) < 14)) { y += 14; if (y > y0 + ph) { y = null; break; } } if (y === null) continue; ends.push(y);

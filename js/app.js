@@ -111,7 +111,7 @@ function atNow() {
     let i = 0, j = r.n - 1; while (j - i > 1) { const m = i + j >> 1; r.x[m] <= t ? i = m : j = m; } const f = r.x[j] > r.x[i] ? Math.min(1, Math.max(0, (t - r.x[i]) / (r.x[j] - r.x[i]))) : 0, g = a => a[i] + (a[j] - a[i]) * f;
     return { ...reader(r, g), src: r.kind === "tran" ? `カーソルAの時刻 ${fmt(t, "s")}${extra}` : `${S.an.srcName} = ${fmt(t, S.an.unit)} のとき${extra}` };
   }
-  const o = S.op; return o && { ...reader(o, a => a[0]), src: "動作点（信号がないとき）" };
+  const o = S.op; return o && { ...reader(o, a => a[0]), op: true, src: "動作点（信号がないとき）" };
 }
 function bias() {
   const at = atNow();
@@ -194,15 +194,15 @@ function drawSide() {
   if (S.fft && S.tab === "tran") head = "正弦波の電源があるときは、そのちょうど整数周期ぶんを分析します。";
   el.innerHTML = `<p style="margin:2px 0 4px;font-size:13.5px;color:var(--soft)">${esc(head)}</p><table><tr>${rows[0].map(c => `<th>${esc(c)}</th>`).join("")}<th></th></tr>${rows.slice(1).map(r => `<tr><td><span class="sw" style="border-color:var(--s${r[0].t.color});${r[0].t.res.engine === "ng" && S.eng === "both" ? "opacity:.4;" : ""}"></span>${esc(r[0].name)}</td>${r.slice(1).map(c => `<td>${esc(c)}</td>`).join("")}<td><button class="x" data-del="${r[0].t.k}" aria-label="${esc(r[0].name)}を消す">×</button></td></tr>`).join("")}</table>`;
 }
-function opRows() {
-  const o = S.op, n = S.opNg, d = ed.doc; if (!o) return null; const names = new Map();
+function opRows(cur) {                                               // cur: カーソルの時刻などの値。なければ動作点
+  const o = S.op, n = cur ? null : S.opNg, d = ed.doc; if (!o) return null; const names = new Map();
   for (const q of ed.conn.pinList) { const k = ed.conn.net.get(`${q.c.id}:${q.i}`); if (!names.has(k)) names.set(k, []); if (DEFS[q.c.type].prefix) names.get(k).push(q.c.name + (DEFS[q.c.type].pinNames[q.i] ? ":" + DEFS[q.c.type].pinNames[q.i] : "")); }
-  const at = reader(o, a => a[0]);
+  const at = cur || reader(o, a => a[0]), pv = (c, i) => at.v(ed.conn.net.get(`${c.id}:${i}`));
   const nets = [["場所", "電圧", ...(n ? ["ngspice"] : [])]], parts = [["部品", "電圧", "電流", "電力", "状態", ...(n ? ["電流 (ngspice)"] : [])]], f = Draw.f3;
-  for (const [k, l] of names) if (k !== "0") nets.push([(ed.conn.labels.get(k) ? ed.conn.labels.get(k) + "　" : "") + l.slice(0, 4).join(" ") + (l.length > 4 ? " …" : ""), fmt(at.v(k), "V"), ...(n ? [fmt(n.net(k)[0], "V")] : [])]);
+  for (const [k, l] of names) if (k !== "0") nets.push([(ed.conn.labels.get(k) ? ed.conn.labels.get(k) + "　" : "") + l.slice(0, 4).join(" ") + (l.length > 4 ? " …" : ""), fmt(Math.abs(at.v(k)) < 1e-7 ? 0 : at.v(k), "V"), ...(n ? [fmt(n.net(k)[0], "V")] : [])]);
   for (const c of d.comps) {
-    if (!DEFS[c.type].prefix || !o.comps.has(c.id)) continue; const tr = /NPN|PNP|MOS/.test(c.type), v = tr ? o.pinV(c.id, 0)[0] - o.pinV(c.id, 2)[0] : DEFS[c.type].out != null ? o.pinV(c.id, DEFS[c.type].out)[0] : o.diff(c.id)[0], ip = DEFS[c.type].out || 0;
-    parts.push([c.name, (tr ? (/MOS/.test(c.type) ? "Vds " : "Vce ") : "") + f(v, "V"), f(o.pinI(c.id, ip)[0], "A"), DEFS[c.type].own ? "–" : f(o.power(c.id)[0], "W"), Draw.region(c, at, ed.conn) + (tr && !/MOS/.test(c.type) && Math.abs(o.pinI(c.id, 1)[0]) > 1e-9 ? `　hFE ${Math.abs(o.pinI(c.id, 0)[0] / o.pinI(c.id, 1)[0]).toFixed(0)}` : ""), ...(n ? [f(n.pinI(c.id, ip)[0], "A")] : [])]);
+    if (!DEFS[c.type].prefix || !o.comps.has(c.id)) continue; const tr = /NPN|PNP|MOS/.test(c.type), v = tr ? pv(c, 0) - pv(c, 2) : DEFS[c.type].out != null ? pv(c, DEFS[c.type].out) : pv(c, 0) - pv(c, 1), ip = DEFS[c.type].out || 0;
+    parts.push([c.name, (tr ? (/MOS/.test(c.type) ? "Vds " : "Vce ") : "") + f(v, "V"), f(at.i(c.id, ip), "A"), DEFS[c.type].own ? "–" : f(DEFS[c.type].pins.reduce((s, _, k) => s + pv(c, k) * at.i(c.id, k), 0), "W"), Draw.region(c, at, ed.conn) + (tr && !/MOS/.test(c.type) && Math.abs(at.i(c.id, 1)) > 1e-9 ? `　hFE ${Math.abs(at.i(c.id, 0) / at.i(c.id, 1)).toFixed(0)}` : ""), ...(n ? [f(n.pinI(c.id, ip)[0], "A")] : [])]);
   }
   return { nets, parts };
 }
@@ -446,13 +446,29 @@ async function saveFile(name, data, framedName) {
   const a = document.createElement("a"), u = URL.createObjectURL(data instanceof Blob ? data : new Blob([data])); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); toast("保存しました");
 }
 async function copyText(s) { try { await navigator.clipboard.writeText(s); toast("コピーしました"); } catch { toast("コピーできませんでした"); } }
-function condText() { const a = ed.doc.an, w = ed.doc.sweep, c = ed.doc.comps.find(c => c.id === a.src); return ({ tran: `過渡解析　0〜${fmt(parseNum(a.tstop), "s")}${a.uic ? "（0から始める）" : ""}`, ac: `AC解析　${fmt(parseNum(a.f1), "Hz")}〜${fmt(parseNum(a.f2), "Hz")}`, dc: `DC掃引　${c ? c.name : ""} ${a.start}〜${a.stop}`, op: "動作点" })[a.type] + (w.on && a.type !== "op" ? `　値をふる: ${w.values}` : "") + `　計算: ${{ mini: "自作エンジン", ng: "ngspice", both: "自作エンジンと ngspice" }[S.eng]}`; }
+function condText() { const a = ed.doc.an, w = ed.doc.sweep, c = ed.doc.comps.find(c => c.id === a.src); return ({ tran: `過渡解析　0〜${fmt(parseNum(a.tstop), "s")}${a.uic ? "（0から始める）" : ""}`, ac: `AC解析　${fmt(parseNum(a.f1), "Hz")}〜${fmt(parseNum(a.f2), "Hz")}`, dc: `DC掃引　${c ? c.name : ""} ${fmt(parseNum(a.start), c && c.type === "I" ? "A" : "V")}〜${fmt(parseNum(a.stop), c && c.type === "I" ? "A" : "V")}`, op: "動作点" })[a.type] + (w.on && a.type !== "op" ? `　値をふる: ${(ed.doc.comps.find(c => c.id === w.c) || { name: "" }).name} ${w.values}` : "") + `　計算: ${{ mini: "自作エンジン", ng: "ngspice", both: "自作エンジンと ngspice" }[S.tab === "load" ? "mini" : S.eng]}`; }
+async function copyPng(make) {
+  try { await navigator.clipboard.write([new ClipboardItem({ "image/png": make() })]); toast("画像をコピーしました。レポートやメモに貼りつけられます"); } catch { toast("このブラウザでは画像をコピーできませんでした。「保存」を使ってみてください"); }
+}
+const SHEET = [["cond", "解析の条件"], ["circuit", "回路図"], ["wave", "波形と測定値"], ["nets", "各場所の電圧"], ["parts", "部品の値・電流・電力"]], sheetOn = Object.fromEntries(SHEET.map(([k]) => [k, true]));
+function sheetSvg(circuit, wave, measure) {
+  const d = ed.doc, on = sheetOn, load = S.tab === "load" && S.load && !S.load.error ? S.load : null, now0 = ed.opts.at, cur = now0 && !now0.op ? now0 : null, o = opRows(cur), when = cur ? cur.src : "動作点", at = $("exBias").checked && now0, now = new Date(), live = new Map(o ? o.parts.slice(1).map(r => [r[0], r.slice(1)]) : []), cols = o ? o.parts[0].slice(1) : [];
+  const parts = [["記号", "部品", "値・型番", ...cols], ...d.comps.filter(c => DEFS[c.type].prefix).map(c => [c.name, DEFS[c.type].name, Ckt.valueText(c), ...(live.get(c.name) || cols.map(() => "–"))])];
+  const [kind, ...rest] = condText().split("　"), cond = [["解析", [kind, ...rest.filter(s => !/^(値をふる|計算): /.test(s))].join("　")], ...rest.filter(s => /^(値をふる|計算): /.test(s)).map(s => s.split(": "))];
+  if (wave && S.zoom) cond.push(["波形の範囲", `${fmt(spec.x.min, spec.x.unit, 4)}〜${fmt(spec.x.max, spec.x.unit, 4)}`]);
+  if (wave) spec.cursors.forEach((c, i) => { if (c != null) cond.push([`カーソル${"AB"[i]}`, fmt(c, spec.x.unit, 5)]); });
+  return Sheet.build({ title: d.title, note: d.note, cond: on.cond && cond, circuit: on.circuit && circuit(on.wave && wave), caption: at ? `図の中の電圧・電流: ${at.src}` : "", plots: [on.wave && load && ["負荷線", w => LoadLine.svg(load, w, Math.round(w / 2))], on.wave && wave && ["波形", w => Export.plotSvg(spec, w)]].filter(Boolean),
+    tables: [on.wave && load && { title: "負荷線の読みとり", rows: [["項目", "値"], ...LoadLine.rows(load)] }, on.wave && { title: "波形の測定値", rows: measure }, on.nets && o && { title: `各場所の電圧（${when}）`, rows: o.nets }, on.parts && { title: o ? `部品の値と電圧・電流（${when}）` : "部品の値", rows: parts }].filter(Boolean),
+    foot: `電子回路シミュレーター　${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}` });
+}
 function openExport() {
   const d = ed.doc, name = d.title.replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 60) || "circuit", hasV = !!ed.opts.at, wave = spec && S.runs.length;
-  const circ = () => Draw.standalone(d, ed.conn, { box: S.box, at: $("exBias") && $("exBias").checked ? ed.opts.at : null, showV: S.showV || !S.showI, showI: S.showI || !S.showV, probes: $("exProbe") && $("exProbe").checked ? d.probes.map(p => Object.assign({}, p, { color: Plot.PRINT.col(p.color || 0) })) : null });
+  const circ = marks => Draw.standalone(d, ed.conn, { box: S.box, at: $("exBias") && $("exBias").checked ? ed.opts.at : null, showV: S.showV || !S.showI, showI: S.showI || !S.showV, probes: marks || $("exProbe") && $("exProbe").checked ? d.probes.map(p => Object.assign({}, p, { color: Plot.PRINT.col(p.color || 0) })) : null });
   const netl = () => { let an; try { an = Sim.analysisOf(d); } catch { an = { type: "op" }; } return Export.netlist(d, ed.conn, an); };
   const measures = () => { const r = wave && measureRows(); return r && [r[0], ...r.slice(1).map(l => [l[0].name, ...l.slice(1)])]; };
+  const sheet = () => sheetSvg(circ, wave, measures());
   const items = {
+    all: ["", "", async () => saveFile(name + "_まとめ.png", await Export.png(sheet(), 2), name + "_sheet.png")], allsvg: ["", "", () => saveFile(name + "_まとめ.svg", sheet(), name + "_sheet.svg")],
     cpng: ["回路図の画像", "PNG。スライドやメモに貼るとき", async () => saveFile(name + ".png", await Export.png(circ(), 3))], csvg: ["回路図の図形データ", "SVG。拡大してもぼやけません", () => saveFile(name + ".svg", circ()), circ],
     wpng: ["波形の画像", "PNG", async () => saveFile(name + "_wave.png", await Export.png(Export.plotSvg(spec), 2)), null, !wave], wsvg: ["波形の図形データ", "SVG", () => saveFile(name + "_wave.svg", Export.plotSvg(spec)), null, !wave],
     csv: ["波形の数値", "CSV。Excelで開けます", () => saveFile(name + ".csv", Export.csv(Export.waveRows(spec))), null, !wave],
@@ -461,8 +477,11 @@ function openExport() {
     net: ["SPICEネットリスト", "ngspice や LTspice で計算の続きができます", () => saveFile(name + ".cir", netl(), name + "_cir.txt"), netl], tex: ["TeXの回路図", "CircuiTikZ。レポートや論文に", () => saveFile(name + ".tex", Export.tikz(d, ed.conn), name + "_tex.txt"), () => Export.tikz(d, ed.conn)],
     bom: ["部品表", "CSV", () => saveFile(name + "_parts.csv", Export.csv(Export.bomRows(d)))], json: ["回路ファイル", "JSON。あとで「ファイルを開く」から続きを描けます", () => saveFile(name + ".json", JSON.stringify(d, null, 1))],
   };
-  open(head("書き出す") + (d.comps.length ? `<div class="row"><label><input type="checkbox" id="exBias" ${hasV && (S.showV || S.showI) ? "checked" : ""} ${hasV ? "" : "disabled"}> 回路図に電圧・電流を入れる</label><label><input type="checkbox" id="exProbe"> 測定の印を入れる</label></div><br>` + Object.entries(items).map(([k, [t, s, , c, off]]) => `<div class="exp"><div><b>${t}</b><small>${off ? "波形が出ているときに使えます" : s}</small></div><div>${c ? `<button class="chip" data-copy="${k}">コピー</button>` : ""}<button class="chip" data-save="${k}" ${off ? "disabled" : ""}>保存</button></div></div>`).join("") : "<p>まだ部品がありません。回路を描いてから、もう一度開いてみてください。</p>"));
-  $("dlgBody").onclick = async e => { const s = e.target.dataset.save, c = e.target.dataset.copy; try { if (s) await items[s][2](); if (c) copyText(items[c][3]()); } catch (err) { toast(err.message); } };
+  open(head("書き出す") + (d.comps.length ? `<div class="row"><label><input type="checkbox" id="exBias" ${hasV && (S.showV || S.showI) ? "checked" : ""} ${hasV ? "" : "disabled"}> 回路図に電圧・電流を重ねる</label></div><section class="sheet"><h3>1枚の画像にまとめる</h3><div class="row">${SHEET.map(([k, l]) => `<label><input type="checkbox" data-sheet="${k}" ${sheetOn[k] && (k !== "wave" || wave) ? "checked" : ""} ${k === "wave" && !wave ? "disabled" : ""}> ${l}</label>`).join("")}</div><div class="pre" tabindex="0" aria-label="できあがりの見本"><img id="exPre" alt="書き出す画像の見本"></div><div class="row"><button class="solid" data-save="all">画像を保存（PNG）</button><button class="chip" data-img="all">画像をコピー</button><button class="chip" data-save="allsvg">SVGで保存</button></div></section><h3>ひとつずつ書き出す</h3><div class="row"><label><input type="checkbox" id="exProbe"> 回路図に測定の印を入れる</label></div><br>` + Object.entries(items).filter(([, i]) => i[0]).map(([k, [t, s, , c, off]]) => `<div class="exp"><div><b>${t}</b><small>${off ? "波形が出ているときに使えます" : s}</small></div><div>${c ? `<button class="chip" data-copy="${k}">コピー</button>` : k === "cpng" || k === "wpng" ? `<button class="chip" data-img="${k}" ${off ? "disabled" : ""}>コピー</button>` : ""}<button class="chip" data-save="${k}" ${off ? "disabled" : ""}>保存</button></div></div>`).join("") : "<p>まだ部品がありません。回路を描いてから、もう一度開いてみてください。</p>"));
+  const preview = () => { if ($("exPre")) $("exPre").src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(sheet()); }; preview();
+  $("dlgBody").onchange = e => { const k = e.target.dataset.sheet; if (k) sheetOn[k] = e.target.checked; if (k || e.target.id === "exBias") preview(); };
+  const pics = { all: () => Export.png(sheet(), 2), cpng: () => Export.png(circ(), 3), wpng: () => Export.png(Export.plotSvg(spec), 2) };
+  $("dlgBody").onclick = async e => { const s = e.target.dataset.save, c = e.target.dataset.copy, g = e.target.dataset.img; try { if (g) await copyPng(pics[g]); if (s) await items[s][2](); if (c) copyText(items[c][3]()); } catch (err) { toast(err.message); } };
 }
 $("btnExport").onclick = openExport;
 let tt = 0; function toast(m) { const t = $("toast"); (dlg.open ? dlg : document.body).append(t); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => { t.hidden = true; }, 3200); }

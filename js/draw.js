@@ -123,6 +123,7 @@
     const notes = new Map(at && o.showI ? doc.comps.map(c => [c.id, c.type === "GND" || c.type === "LABEL" ? [] : note(c, at, conn)]) : []);
     let lo = 0, hi = 0; const nets = [...new Set(conn.net.values())];
     if (at && o.showV) for (const n of nets) { const v = at.v(n); if (v < lo) lo = v; if (v > hi) hi = v; }
+    const arrows = [];
     const col = w => at && o.showV ? heat(at.v(conn.wireNet.get(w.id)), lo, hi) : T.wire;
     for (const w of doc.wires) {
       const pts = w.pts.map(p => `${p[0] * G},${p[1] * G}`).join(" "), s = sel.has("w" + w.id);
@@ -134,7 +135,7 @@
       for (const f of fl) {
         const r = Math.abs(f.i) / max; if (r < 1e-3 || Math.abs(f.i) < 1e-10) continue;
         const [a, b] = f.i > 0 ? [f.a, f.b] : [f.b, f.a], dur = 16 / (10 + 55 * Math.sqrt(r));
-        if (o.still) { if (f.comp) continue; const L = Math.hypot(b[0] - a[0], b[1] - a[1]) * G; if (L < 36) continue; const mx = (a[0] + b[0]) / 2 * G, my = (a[1] + b[1]) / 2 * G, an = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI; out.push(`<path d="M-5-5L5 0L-5 5Z" transform="translate(${mx} ${my}) rotate(${an})" fill="${T.cur}"/>`); }
+        if (o.still) { if (f.comp) continue; const L = Math.hypot(b[0] - a[0], b[1] - a[1]) * G; if (L < 36) continue; const mx = (a[0] + b[0]) / 2 * G, my = (a[1] + b[1]) / 2 * G, an = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI; out.push(`<path d="M-5-5L5 0L-5 5Z" transform="translate(${mx} ${my}) rotate(${an})" fill="${T.cur}"/>`); arrows.push([mx - 5, my - 5, mx + 5, my + 5]); }
         else out.push(`<path class="flow" style="animation-duration:${dur.toFixed(2)}s" d="M${a[0] * G} ${a[1] * G}L${b[0] * G} ${b[1] * G}" stroke="${T.cur}"/>`);
       }
     }
@@ -159,6 +160,7 @@
         : `<circle cx="${x}" cy="${y}" r="6.5" fill="none" stroke="${p.color}" stroke-width="3"/>`);
       busy.push([x - 17, y - 26, x + 2, y]);
     }
+    busy.push(...arrows);
     if (at && o.showV) {                                              // 節点の電圧の札
       const groups = new Map();
       for (const w of doc.wires) { const g = conn.geo.get("w" + w.id); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(w); }
@@ -176,6 +178,7 @@
         out.push(`<g><rect x="${best[1] - wd / 2}" y="${best[2] - 10}" width="${wd}" height="20" rx="10" fill="${T.tag}" stroke="${heat(v, lo, hi)}" stroke-width="1.5"/><text x="${best[1]}" y="${best[2] + 4.5}" text-anchor="middle" font-size="13" font-weight="700" fill="${T.tagInk}">${esc(s)}</text></g>`);
       }
     }
+    if (o.busy) o.busy.push(...busy);                                 // 書き出しのとき、図の広さを知るため
     return out.join("");
   }
 
@@ -187,8 +190,9 @@
   }
 
   function standalone(doc, conn, o = {}) {                            // 書き出し用の1枚の SVG
-    const e = extent(doc, o.at && o.showI), m = 28, w = e[2] - e[0] + 2 * m, h = e[3] - e[1] + 2 * m;
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${e[0] - m} ${e[1] - m} ${w} ${h}" width="${w}" height="${h}" font-family="${esc(FONT)}"><rect x="${e[0] - m}" y="${e[1] - m}" width="${w}" height="${h}" fill="#fff"/>${schematic(doc, conn, Object.assign({ theme: PRINT, clean: true, still: true }, o))}</svg>`;
+    const busy = [], body = schematic(doc, conn, Object.assign({ theme: PRINT, clean: true, still: true }, o, { busy }));
+    const e = busy.reduce((r, b) => [Math.min(r[0], b[0]), Math.min(r[1], b[1]), Math.max(r[2], b[2]), Math.max(r[3], b[3])], extent(doc, o.at && o.showI)), m = 28, w = e[2] - e[0] + 2 * m, h = e[3] - e[1] + 2 * m;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${e[0] - m} ${e[1] - m} ${w} ${h}" width="${w}" height="${h}" font-family="${esc(FONT)}"><rect x="${e[0] - m}" y="${e[1] - m}" width="${w}" height="${h}" fill="#fff"/>${body}</svg>`;
   }
 
   const api = { schematic, symbol, standalone, extent, flows, region, note, texts, esc, SCREEN, PRINT, FONT, f3, heat };
