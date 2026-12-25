@@ -22,7 +22,7 @@ header .solid{background:var(--on-yolk);color:#fff;margin:0 2px}header .solid:ho
 main{display:grid;grid-template-columns:164px minmax(0,1fr);min-height:0}
 #palette{background:var(--rail);border-right:1px solid var(--line);overflow-y:auto;padding:4px;display:grid;grid-template-columns:1fr 1fr;gap:1px;align-content:start;scrollbar-width:thin}
 #palette h3{grid-column:1/-1;margin:5px 2px 0;font-size:11.5px;font-weight:600;line-height:1.4;color:var(--soft)}#palette h3:first-child{margin-top:0}
-#palette button{display:grid;justify-items:center;gap:0;padding:2px 1px 3px;font-size:11.5px;line-height:1.25;touch-action:none;position:relative;white-space:normal;word-break:auto-phrase}
+#palette button{display:grid;justify-items:center;gap:0;padding:2px 1px 3px;font-size:11.5px;line-height:1.25;touch-action:none;position:relative;white-space:normal;word-break:auto-phrase;overflow-wrap:anywhere}
 #palette button:hover{background:var(--line)}
 #palette button[aria-pressed=true] kbd{color:inherit}#palette button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);--ink:var(--on-accent)}
 #palette svg{width:56px;height:33px;pointer-events:none}
