@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>電子回路シミュレーター</title>
 <meta name="description" content="ブラウザで回路図を描いて、その場で計算できる学習用の電子回路シミュレーター。部品を置いて線でつなぐと、電圧と電流が図の上に重なり、過渡解析・AC解析・DC掃引・動作点の波形が出る。ngspice と自作の計算エンジンを切りかえて比べられる。画像、CSV、SPICE、TeX、レポートに書き出せる。SPICE circuit simulator, schematic editor.">
+<script>/* 色がちらつかないように、画面を描く前に決める */ try { const t = localStorage.getItem("circuit-theme"); if (t === "dark" || t === "light") document.documentElement.dataset.theme = t; } catch {}</script>
 <link rel="stylesheet" href="css/loadline.css">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600;700&display=swap">
@@ -19,6 +20,7 @@
   <button id="btnOpen">ファイルを開く</button>
   <button id="btnExport" class="solid">書き出す</button>
   <button id="btnHelp">使い方</button>
+  <button id="btnTheme"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="moon" d="M13.5 10A6 6 0 0 1 6 2.5a6 6 0 1 0 7.5 7.5Z"/><path class="sun" d="M8 5a3 3 0 1 0 0 6a3 3 0 0 0 0-6ZM8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M3 13l1.4-1.4M11.6 4.4L13 3"/></svg><span></span></button>
   <input type="file" id="file" accept=".json,.txt,application/json" hidden>
 </header>
 

@@ -124,7 +124,8 @@
     let lo = 0, hi = 0; const nets = [...new Set(conn.net.values())];
     if (at && o.showV) for (const n of nets) { const v = at.v(n); if (v < lo) lo = v; if (v > hi) hi = v; }
     const arrows = [];
-    const col = w => at && o.showV ? heat(at.v(conn.wireNet.get(w.id)), lo, hi) : T.wire;
+    const tone = v => { const c = heat(v, lo, hi); return T === SCREEN ? `light-dark(${c}, color-mix(in srgb, ${c}, #fff 28%))` : c; };   // 暗い画面では、少し明るくする
+    const col = w => at && o.showV ? tone(at.v(conn.wireNet.get(w.id))) : T.wire;
     for (const w of doc.wires) {
       const pts = w.pts.map(p => `${p[0] * G},${p[1] * G}`).join(" "), s = sel.has("w" + w.id);
       if (s) out.push(`<polyline points="${pts}" fill="none" stroke="${T.sel}" stroke-opacity=".3" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>`);
@@ -175,7 +176,7 @@
         const R = p => [p[1] - wd / 2, p[2] - 10, p[1] + wd / 2, p[2] + 10], cross = p => { const r = R(p); let n = busy.filter(b => hit(r, b)).length * 10; for (const w of doc.wires) for (let i = 1; i < w.pts.length; i++) { const a = w.pts[i - 1], b = w.pts[i]; if (hit(r, [Math.min(a[0], b[0]) * G - 1, Math.min(a[1], b[1]) * G - 1, Math.max(a[0], b[0]) * G + 1, Math.max(a[1], b[1]) * G + 1])) n++; } return n; };
         let best = cand[0], bs = Infinity; for (const p of cand) { const n = cross(p); if (n < bs) { bs = n; best = p; } if (!n) break; }
         busy.push(R(best));
-        out.push(`<g><rect x="${best[1] - wd / 2}" y="${best[2] - 10}" width="${wd}" height="20" rx="2" fill="${T.tag}" stroke="${heat(v, lo, hi)}" stroke-width="1.5"/><text x="${best[1]}" y="${best[2] + 4.5}" text-anchor="middle" font-size="12.5" font-weight="600" fill="${T.tagInk}">${esc(s)}</text></g>`);
+        out.push(`<g><rect x="${best[1] - wd / 2}" y="${best[2] - 10}" width="${wd}" height="20" rx="2" fill="${T.tag}" stroke="${tone(v)}" stroke-width="1.5"/><text x="${best[1]}" y="${best[2] + 4.5}" text-anchor="middle" font-size="12.5" font-weight="600" fill="${T.tagInk}">${esc(s)}</text></g>`);
       }
     }
     if (o.busy) o.busy.push(...busy);                                 // 書き出しのとき、図の広さを知るため
