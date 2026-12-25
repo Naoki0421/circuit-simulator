@@ -1,0 +1,5 @@
+/* 「書き出す」の、1枚にまとめた画像の見本 */
+.sheet .pre{max-height:44vh;overflow:auto;border:1px solid var(--line);border-radius:var(--r,3px);margin:8px 0;background:#fff}
+.sheet .pre img{display:block;width:100%;height:auto}
+.sheet .row{flex-wrap:wrap}
+.sheet button.solid{background:var(--accent);color:var(--on-accent)}
