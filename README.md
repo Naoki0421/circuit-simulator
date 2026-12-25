@@ -5,6 +5,7 @@
 **開く: https://naoki0421.github.io/circuit-simulator/**
 
 - 部品を置いて線でつなぐと、電圧と電流が回路図の上に重なります
+- 抵抗やトランジスタのほか、論理ゲート、フリップフロップ、555タイマー、コンパレータ、三端子レギュレータなど30種類の部品と、29個のお手本
 - 負荷線のタブで、トランジスタの特性曲線に負荷線・動作点・信号の動きを重ね、波形がつぶれる理由を見られます
 - 過渡解析、AC解析、DC掃引、動作点、値をふって比較、スペクトル
 - 自作の計算エンジンと ngspice を切りかえたり、重ねて比べたりできます
@@ -20,6 +21,7 @@
 
 - `js/loadline.js` 負荷線の計算と図
 - `js/circuit.js` 部品の定義、接続の読みとり、SPICEへの変換
+- `js/chips.js` 論理ゲート・555・レギュレータなどの IC
 - `js/engine.js` 自作の計算エンジン
 - `js/sim.js` 2つのエンジンの呼び出しと、結果の統一
 - `js/draw.js` 回路図の描画、電圧・電流の重ね表示
@@ -33,6 +35,7 @@
 - `node test/loadline.cjs` 負荷線を手計算とくらべる（追加の道具は不要） / `node test/loadline-ui.cjs` その画面をブラウザで動かす（Playwright が必要）
 - `node test/engines.cjs <mjs>` 18種類の回路で2つのエンジンを比較
 - `node test/examples.cjs <mjs>` お手本の回路で比較
+- `node test/chips.cjs` 論理ゲートとフリップフロップの動作
 - `node test/edit.cjs` ブラウザ操作（Playwright が必要。環境変数 `PLAYWRIGHT` と `CHROME` で場所を指定できます）
 
 ## ライセンス表記

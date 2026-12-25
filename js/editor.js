@@ -67,7 +67,7 @@
     return r;
   }
   function nearestOn(w, p) {
-    let best = null, bd = Infinity;
+    let best = w.pts[0], bd = Infinity;
     for (let i = 1; i < w.pts.length; i++) { const a = w.pts[i - 1], b = w.pts[i], q = [Math.max(Math.min(a[0], b[0]), Math.min(Math.max(a[0], b[0]), p[0])), Math.max(Math.min(a[1], b[1]), Math.min(Math.max(a[1], b[1]), p[1]))], d = Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]); if (d < bd) { bd = d; best = q; } }
     return best;
   }
