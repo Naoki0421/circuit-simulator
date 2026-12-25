@@ -1,0 +1,37 @@
+# 電子回路シミュレーター
+
+ブラウザで回路図を描いて、その場で計算できる、学習用のシミュレーターです。インストールはいりません。
+
+**開く: https://naoki0421.github.io/circuit-simulator/**
+
+- 部品を置いて線でつなぐと、電圧と電流が回路図の上に重なります
+- 過渡解析、AC解析、DC掃引、動作点、値をふって比較、スペクトル
+- 自作の計算エンジンと ngspice を切りかえたり、重ねて比べたりできます
+- 回路図・波形の画像、CSV、SPICEネットリスト、CircuiTikZ、部品表、HTMLレポートに書き出せます
+
+描いた回路は、お使いのブラウザの中に自動で保存されます。別のパソコンへ移すときは「書き出す」の回路ファイル（JSON）を使ってください。
+
+トランジスタなどのモデルは学習用の近似で、メーカーの公式モデルではありません。
+
+## しくみ
+
+ビルドは不要です。手元で動かすときは、このフォルダーで `python3 -m http.server` を実行して、表示されたアドレスをブラウザで開きます。`main` ブランチの中身がそのまま GitHub Pages で公開されます。
+
+- `js/circuit.js` 部品の定義、接続の読みとり、SPICEへの変換
+- `js/engine.js` 自作の計算エンジン
+- `js/sim.js` 2つのエンジンの呼び出しと、結果の統一
+- `js/draw.js` 回路図の描画、電圧・電流の重ね表示
+- `js/editor.js` 回路エディタ / `js/plot.js` 波形 / `js/export.js` 書き出し / `js/app.js` 画面
+- `vendor/ngspice-worker.js` ngspice（`tools/build-ngspice.py` で eecircuit-engine 1.9.0 から生成）
+
+## テスト
+
+`<mjs>` は npm の eecircuit-engine 1.9.0 にある `dist/eecircuit-engine.mjs` です。
+
+- `node test/engines.cjs <mjs>` 18種類の回路で2つのエンジンを比較
+- `node test/examples.cjs <mjs>` お手本の回路で比較
+- `node test/edit.cjs` ブラウザ操作（Playwright が必要。環境変数 `PLAYWRIGHT` と `CHROME` で場所を指定できます）
+
+## ライセンス表記
+
+同梱している ngspice 45.2 と EEcircuit-engine 1.9.0 のライセンスは [vendor/LICENSES.txt](vendor/LICENSES.txt) にあります。

@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>電子回路シミュレーター</title>
+<meta name="description" content="ブラウザで回路図を描いて、その場で計算できる学習用の電子回路シミュレーター。部品を置いて線でつなぐと、電圧と電流が図の上に重なり、過渡解析・AC解析・DC掃引・動作点の波形が出る。ngspice と自作の計算エンジンを切りかえて比べられる。画像、CSV、SPICE、TeX、レポートに書き出せる。SPICE circuit simulator, schematic editor.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header>
+  <input id="title" class="ttl" aria-label="回路の名前" spellcheck="false">
+  <button id="btnExamples" class="solid">お手本を開く</button>
+  <button id="btnNew">新しく描く</button>
+  <button id="btnOpen">ファイルを開く</button>
+  <button id="btnExport" class="solid">書き出す</button>
+  <button id="btnHelp">使い方</button>
+  <input type="file" id="file" accept=".json,.txt,application/json" hidden>
+</header>
+
+<main>
+  <nav id="palette" aria-label="部品"></nav>
+  <section id="stage">
+    <svg id="canvas" tabindex="0" role="application" aria-label="回路図"></svg>
+    <div id="tools">
+      <div class="seg" role="group" aria-label="道具">
+        <button data-tool="select" title="選ぶ・動かす (Esc)">選ぶ</button><button data-tool="wire" title="配線 (W)">配線</button><button data-tool="probe" title="波形を見る場所を選ぶ (P)">測る</button>
+      </div>
+      <div class="seg" role="group" aria-label="図に重ねるもの">
+        <button id="showV" aria-pressed="true">電圧</button><button id="showI" aria-pressed="true">電流</button>
+      </div>
+      <span id="biasSrc"></span>
+    </div>
+    <div id="zoom" class="seg">
+      <button id="undo" title="元に戻す (Ctrl+Z)">戻す</button><button id="redo" title="やり直す (Ctrl+Y)">やり直す</button>
+      <button id="zout" aria-label="縮小">−</button><button id="zfit" title="全体を表示 (0)">全体</button><button id="zin" aria-label="拡大">＋</button>
+    </div>
+    <p id="hint" aria-live="polite"></p>
+    <aside id="inspector" hidden></aside>
+    <input id="inline" hidden spellcheck="false" aria-label="値">
+  </section>
+</main>
+
+<div id="split" role="separator" aria-orientation="horizontal" aria-label="波形の高さ" tabindex="0"></div>
+
+<section id="dock">
+  <div id="bar">
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div id="engines" class="seg" role="group" aria-label="計算エンジン">
+      <button data-eng="mini" title="このアプリのために書いた計算エンジン">自作</button><button data-eng="ng" title="オープンソースの定番 SPICE">ngspice</button><button data-eng="both" title="両方で計算して重ねる">くらべる</button>
+    </div>
+  </div>
+  <form id="settings"></form>
+  <div id="view">
+    <div id="plotWrap"><svg id="plot" role="img" aria-label="波形"></svg><div id="tip" hidden></div></div>
+    <div id="side"></div>
+    <div id="page" hidden></div>
+    <p id="msg" role="status" hidden></p>
+  </div>
+</section>
+
+<dialog id="dlg"><div id="dlgBody"></div></dialog>
+<div id="toast" role="status" hidden></div>
+
+<script src="js/circuit.js"></script>
+<script src="js/examples.js"></script>
+<script src="js/draw.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/plot.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/export.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
