@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>電子回路シミュレーター</title>
 <meta name="description" content="ブラウザで回路図を描いて、その場で計算できる学習用の電子回路シミュレーター。部品を置いて線でつなぐと、電圧と電流が図の上に重なり、過渡解析・AC解析・DC掃引・動作点の波形が出る。ngspice と自作の計算エンジンを切りかえて比べられる。画像、CSV、SPICE、TeX、レポートに書き出せる。SPICE circuit simulator, schematic editor.">
+<link rel="stylesheet" href="css/loadline.css">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="css/app.css">
@@ -55,6 +56,7 @@
   <form id="settings"></form>
   <div id="view">
     <div id="plotWrap"><svg id="plot" role="img" aria-label="波形"></svg><div id="tip" hidden></div></div>
+    <div id="loadWrap" hidden><svg id="load" role="img" aria-label="特性曲線と負荷線"></svg><div id="loadTip" hidden></div></div>
     <div id="side"></div>
     <div id="page" hidden></div>
     <p id="msg" role="status" hidden></p>
@@ -69,6 +71,7 @@
 <script src="js/draw.js"></script>
 <script src="js/editor.js"></script>
 <script src="js/plot.js"></script>
+<script src="js/loadline.js"></script>
 <script src="js/sim.js"></script>
 <script src="js/export.js"></script>
 <script src="js/app.js"></script>
