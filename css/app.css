@@ -94,3 +94,5 @@ main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
 @media(max-width:560px){
 #inspector{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:56%}#biasSrc{display:none}.seg button{padding:8px 10px}
 #zoom{bottom:8px;right:8px}#zoom #undo,#zoom #redo{display:inline-block}header{padding:6px 8px}.keys{columns:1}}
+.sheet .pre{max-height:44vh;overflow:auto;border:1px solid var(--line);border-radius:12px;margin:10px 0;background:#fff}.sheet .pre img{display:block;width:100%;height:auto}.sheet .row{flex-wrap:wrap}
+.sheet button.solid{background:var(--accent);color:var(--on-accent)}

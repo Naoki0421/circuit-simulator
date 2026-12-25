@@ -52,7 +52,7 @@ ui(async p => {
   await p.click("#fft"); await wait(); await p.screenshot({ path: out + "/t7.png" }); await p.click("#fft"); await p.click("#play"); await p.waitForTimeout(600); await p.click("#play");
   // 書き出し
   await p.click("#btnExport"); await wait(); await p.screenshot({ path: out + "/t8.png" });
-  for (const k of await p.$$eval("[data-save]:not([disabled])", e => e.map(b => b.dataset.save))) { const [d] = await Promise.all([p.waitForEvent("download", { timeout: 8000 }), p.click(`[data-save="${k}"]`)]); const f = out + "/ex_" + k + "." + ({ cpng: "png", wpng: "png", csvg: "svg", wsvg: "svg", rep: "html", json: "json" }[k] || "txt"); await d.saveAs(f); ok(fs.statSync(f).size > 60, "書き出し " + k, fs.statSync(f).size + "B"); }
+  for (const k of await p.$$eval("[data-save]:not([disabled])", e => e.map(b => b.dataset.save))) { await p.waitForTimeout(150); const [d] = await Promise.all([p.waitForEvent("download", { timeout: 8000 }), p.click(`[data-save="${k}"]`)]); const f = out + "/ex_" + k + "." + ({ all: "png", allsvg: "svg", cpng: "png", wpng: "png", csvg: "svg", wsvg: "svg", rep: "html", json: "json" }[k] || "txt"); await d.saveAs(f); ok(fs.statSync(f).size > 60, "書き出し " + k, fs.statSync(f).size + "B"); }
   await p.keyboard.press("Escape"); await p.setInputFiles("#file", out + "/ex_json.json"); await wait(); ok((await st()).comps.length === 12, "保存したファイルを開き直す"); await p.reload(); await wait(); ok((await st()).comps.length === 12, "開き直しても、続きから");
   await p.click("#btnExamples"); await wait(); await p.screenshot({ path: out + "/t9.png" });
   console.log(bad ? bad + "件の問題" : "すべてOK");
