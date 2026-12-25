@@ -32,7 +32,7 @@
   function check(doc, conn) {
     const real = doc.comps.filter(c => c.type !== "GND" && c.type !== "LABEL");
     if (!real.length) return "部品を置いて、線でつないでみましょう。";
-    if (!conn.hasGnd) return "GND（0Vの基準）を1つ置くと、計算を始められます。";
+    if (!conn.hasGnd && !real.every(c => K.DEFS[c.type].self)) return "GND（0Vの基準）を1つ置くと、計算を始められます。";
     return null;
   }
 

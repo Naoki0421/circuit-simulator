@@ -101,7 +101,7 @@
     PNP: bjt("PNP", "PNP トランジスタ", "", "2SA1015"),
     NMOS: mos("NMOS", "NMOS", "m", "2"),
     PMOS: mos("PMOS", "PMOS", "", "-2"),
-    OA: { name: "オペアンプ", key: "o", prefix: "U", pins: [[-3, 1], [-3, -1], [3, 0]], pinNames: ["+", "−", "出"], box: [-40, -42, 40, 42], lab: "above",
+    OA: { name: "オペアンプ", key: "o", prefix: "U", pins: [[-3, 1], [-3, -1], [3, 0]], pinNames: ["+", "−", "出"], box: [-40, -42, 40, 42], lab: "above", labX: 8, own: true, out: 2,
       params: [{ k: "vp", label: "電源 ＋側", unit: "V", def: "15" }, { k: "vn", label: "電源 −側", unit: "V", def: "-15" },
         { k: "gbw", label: "GB積", unit: "Hz", def: "1M" }, { k: "a0", label: "直流の利得", unit: "倍", def: "100k" }, { k: "sr", label: "スルーレート", unit: "V/s", def: "1M" }],
       text: p => `${p.vp} / ${p.vn} V`, draw: () => "M-60 20H-40M-60-20H-40M40 0H60M-40-42V42L40 0ZM-33-20H-23M-33 20H-23M-28 15V25" },
@@ -198,8 +198,9 @@
       deg.set(xy, d);
     }
     const dots = [...cand].filter(k => deg.get(k) >= 3).map(k => k.split(",").map(Number));
-    const open = pinList.filter(q => deg.get(q.p.join()) < 2);
-    const loose = [...cand].filter(k => deg.get(k) < 2).map(k => k.split(",").map(Number));
+    const free = q => (DEFS[q.c.type].nc || []).includes(q.i), idle = new Set(pinList.filter(free).map(q => q.p.join()));   // 空けておいてよい端子
+    const open = pinList.filter(q => deg.get(q.p.join()) < 2 && !free(q));
+    const loose = [...cand].filter(k => deg.get(k) < 2 && !idle.has(k)).map(k => k.split(",").map(Number));
     return { net, wireNet, geo, dots, open, loose, labels, hasGnd: gnd !== null, count: nets.size, pinList };
   }
 
@@ -231,6 +232,7 @@
       const N = (k, what) => { const v = num(p[k], nm); return what ? pos(v, nm, what) : v; };
       if (sense) for (const i of SENSE[c.type] || []) { const inner = `${I}#s${i}`; prims.push({ t: "V", id: `${I}#s${i}`, n: [n[i], inner], src: { kind: "dc", dc: 0 } }); n[i] = inner; }
       const add = (t, suf, nn, o) => prims.push(Object.assign({ t, id: suf ? `${I}#${suf}` : I, n: nn, c: c.id }, o));
+      if (d.lower) d.lower({ add, n, N, I, p, pos: (v, what) => pos(v, nm, what) });
       switch (c.type) {
         case "R": case "C": add(c.type, "", n, { v: N("v", d.params[0].label) }); break;
         case "L": add("L", "", sense ? [n[0], `${I}#r`] : n, { v: N("v", "インダクタンス") }); if (sense) add("R", "rs", [`${I}#r`, n[1]], { v: 1e-3 }); break;   // LTspice と同じく 1mΩ の巻線抵抗をもたせる
@@ -272,7 +274,8 @@
 
   // 部品の各端子に流れ込む電流。get(name) は測定した電流、v(i) は端子電圧
   function pinCurrents(c, get, v) {
-    const I = "c" + c.id, s = i => get(`${I}#s${i}`);
+    const I = "c" + c.id, s = i => get(`${I}#s${i}`), d = DEFS[c.type];
+    if (d.currents) return d.currents(s);
     switch (c.type) {
       case "R": { const i = (v(0) - v(1)) / parseNum(c.p.v); return [i, -i]; }
       case "V": case "L": { const i = get(I); return [i, -i]; }
@@ -301,7 +304,7 @@
       return r;
     };
     for (const p of prims) {
-      const n = p.n.map(S), letter = { XF: "L", SW: "S", T: "B", D: "D" }[p.t] || p.t, raw = S(p.id);
+      const n = p.n.map(S), letter = { XF: "L", SW: "S", T: "B", F: "B", D: "D" }[p.t] || p.t, raw = S(p.id);
       const nm = raw[0].toUpperCase() === letter && !/^c\d/.test(raw) ? raw : `${letter}_${raw}`;
       switch (p.t) {
         case "R": case "C": case "L": L.push(`${nm} ${n[0]} ${n[1]} ${E(p.v)}`); break;
@@ -312,6 +315,13 @@
         case "M": L.push(`${nm} ${n[0]} ${n[1]} ${n[2]} ${n[2]} ${model(p.pol > 0 ? "NMOS" : "PMOS", p.m)} W=1u L=1u`); break;
         case "E": L.push(`${nm} ${n[0]} ${n[1]} ${n[2]} ${n[3]} ${E(p.gain)}`); break;
         case "T": L.push(`${nm} ${n[0]} ${n[1]} I=${E(p.imax)}*tanh(${E(p.gm / p.imax)}*(V(${n[2]})-V(${n[3]})))`); break;
+        case "G": L.push(`${nm} ${n[0]} ${n[1]} ${n[2]} ${n[3]} ${E(p.gm)}`); break;
+        case "F": {
+          const dv = (a, b) => a === "0" ? `-V(${b})` : b === "0" ? `V(${a})` : `V(${a})-V(${b})`;
+          const s = p.sw.map(w => `(0.5+0.5*tanh(${E(0.5 / w.w)}*(${dv(...w.n.map(S))}-(${E(w.th)}))))`);
+          const f = p.terms.map(([k, x]) => `(${[E(k), ...x.map(i => s[i])].join("*")})`).join("+") || "0";
+          L.push(`${nm} ${n[0]} ${n[1]} I=${p.g ? `${E(p.g)}*(${dv(n[0], n[1])})` : E(p.i0)}*(${f})`); break;
+        }
         case "SW": {
           const a = p.inv ? 1 : 0, b = 1 - a, pw = p.toff > p.ton ? p.toff - p.ton : 1e6;
           L.push(`V_${raw}_ctl ${raw}_ctl 0 PULSE(${a} ${b} ${E(p.ton)} 1n 1n ${E(pw)})`, `${nm} ${n[0]} ${n[1]} ${raw}_ctl 0 ${model("SW", { vt: 0.5, ron: p.ron, roff: p.roff })}`);
@@ -329,5 +339,5 @@
   }
 
   const api = { G, DEFS, DIODES, LEDS, BJT, parseNum, fmt, defaults, valueText, xform, pinPos, pins, bbox, onSeg, onWire, connect, lower, pinCurrents, toSpice, CircuitError, SENSE };
-  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Ckt = api;
+  if (typeof module !== "undefined" && module.exports) { module.exports = api; require("./chips.js"); } else root.Ckt = api;
 })(typeof self !== "undefined" ? self : globalThis);

@@ -10,7 +10,16 @@
   function symbol(c, T, box) {
     const d = DEFS[c.type], st = { box };
     const t = `translate(${c.x * G} ${c.y * G}) rotate(${90 * c.rot})${c.flip ? " scale(-1 1)" : ""}`;
-    return `<g transform="${t}"><path d="${d.draw(st, c.p)}" fill="none" stroke="${T.ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>${d.fill ? `<path d="${d.fill}" fill="${T.ink}"/>` : ""}</g>`;
+    return `<g transform="${t}"><path d="${d.draw(st, c.p)}" fill="none" stroke="${T.ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>${d.fill ? `<path d="${d.fill}" fill="${T.ink}"/>` : ""}</g>${d.marks ? marks(c, d.marks(c.p), T) : ""}`;
+  }
+
+  // 部品の中の文字。部品を回しても、文字は横向きのまま
+  function marks(c, list, T) {
+    return list.map(([x, y, s, dir, over, size = 13]) => {
+      const [px, py] = K.xform(c, [x, y]), [dx] = K.xform(c, dir === "r" ? [1, 0] : dir === "l" ? [-1, 0] : [0, 1]), side = dir === "r" || dir === "l";
+      const a = side && dx ? (dx > 0 ? "start" : "end") : "middle";
+      return `<text x="${c.x * G + px}" y="${c.y * G + py + size * .36}" text-anchor="${a}" font-size="${size}" font-weight="${size < 12 ? 500 : 700}" fill="${size < 12 ? T.soft : T.ink}"${over ? ' text-decoration="overline"' : ""}>${esc(s)}</text>`;
+    }).join("");
   }
 
   // 名前と値を、本体や端子に重ならない場所に並べる（回転しても文字は横向きのまま）
@@ -21,9 +30,13 @@
       const o = K.xform(c, [0, -18]); 
       return [{ x: c.x * G + o[0], y: c.y * G + o[1] + (o[1] > 0 ? 10 : 2), a: o[0] > 4 ? "start" : o[0] < -4 ? "end" : "middle", s: c.p.v, b: 1, k: "value" }];
     }
-    const ps = K.pins(c), horiz = ps.length === 2 && ps[0][1] === ps[1][1];
+    const ps = K.pins(c), horiz = !d.chip && ps.length === 2 && ps[0][1] === ps[1][1];
     if (horiz) return [{ x: cx, y: y0 - 6, a: "middle", s: c.name, b: 1, k: "name" }, { x: cx, y: y1 + 15, a: "middle", s: val, k: "value" }, ...extra.map((s, i) => ({ x: cx, y: y1 + 31 + i * 16, a: "middle", s, cur: 1 }))];
-    if (d.lab === "above") return [{ x: cx + (c.type === "OA" ? 8 : 0), y: y0 - 6, a: c.type === "OA" ? "start" : "middle", s: c.name, b: 1, k: "name" }, { x: cx + (c.type === "OA" ? 8 : 0), y: y1 + 13, a: c.type === "OA" ? "start" : "middle", s: val, k: "value" }, ...extra.map((s, i) => ({ x: cx + 8, y: y1 + 29 + i * 16, a: "start", s, cur: 1 }))];
+    if (d.lab === "in") return [{ x: cx, y: (y0 + y1) / 2 - 14, a: "middle", s: c.name, b: 1, k: "name" }, { x: cx, y: (y0 + y1) / 2 + 26, a: "middle", s: val, k: "value" }];
+    if (d.lab === "above") {
+      const o = d.labX || 0, a = o ? "start" : "middle", low = [...(val || !d.chip ? [{ s: val, k: "value" }] : []), ...extra.map(s => ({ s, cur: 1 }))];
+      return [{ x: cx + o, y: y0 - 6, a, s: c.name, b: 1, k: "name" }, ...low.map((t, i) => Object.assign({ x: cx + o, y: y1 + 13 + i * 16, a }, t))];
+    }
     const n = 2 + extra.length, y = (y0 + y1) / 2 - (n - 1) * 8 + 5, left = c.flip && "NPN PNP NMOS PMOS".includes(c.type);
     return [c.name, val, ...extra].map((s, i) => ({ x: left ? x0 - 7 : x1 + 7, y: y + i * 16, a: left ? "end" : "start", s, b: i === 0, cur: i > 1, k: ["name", "value"][i] }));
   }
@@ -48,6 +61,11 @@
   const f3 = (v, u) => fmt(Math.abs(v) < (u === "V" ? 5e-6 : 1e-10) ? 0 : v, u, 3);
   function note(c, at, conn) {                                       // 部品のそばに出す文字
     const ps = K.pins(c), v = i => at.v(conn.net.get(`${c.id}:${i}`));
+    const d = DEFS[c.type];
+    if (d.lab === "in") return [];
+    if (d.state) return [(d.stateName || "") + (d.state(v) > (d.high ? d.high(v) : K.parseNum(c.p.vdd) / 2) ? "H" : "L")];
+    if (d.own || d.chip && d.out != null) return [`出力 ${f3(-at.i(c.id, d.out), "A")}`];
+    if (d.chip) return [f3(at.i(c.id, 0), "A")];
     if (ps.length === 2) {
       const i = at.i(c.id, 0), [a, b] = i >= 0 ? ps : [ps[1], ps[0]], dx = b[0] - a[0], dy = b[1] - a[1];
       const ar = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "→" : "←") : dy > 0 ? "↓" : "↑";
@@ -55,7 +73,6 @@
     }
     if ("NPN PNP".includes(c.type)) return [`Ic ${f3(Math.abs(at.i(c.id, 0)), "A")}`, `Vce ${f3(v(0) - v(2), "V")}`, `${region(c, at, conn)}領域`];
     if ("NMOS PMOS".includes(c.type)) return [`Id ${f3(Math.abs(at.i(c.id, 0)), "A")}`, `Vds ${f3(v(0) - v(2), "V")}`, `${region(c, at, conn)}領域`];
-    if (c.type === "OA") return [`出力 ${f3(-at.i(c.id, 2), "A")}`];
     return [];
   }
 
@@ -91,7 +108,7 @@
       const acc = new Map(order.map(k => [k, (inj.get(k) || 0) - (u ? sum / u * (unk.get(k) || 0) : 0)]));
       for (let i = order.length - 1; i > 0; i--) { const k = order[i], p = par.get(k), f = acc.get(k); acc.set(p, acc.get(p) + f); out.push({ a: pos.get(k), b: pos.get(p), i: f }); }
     }
-    for (const c of doc.comps) { const ps = K.pins(c); if (ps.length === 2 && c.type !== "SW" && (ps[0][0] === ps[1][0] || ps[0][1] === ps[1][1])) out.push({ a: ps[0], b: ps[1], i: at.i(c.id, 0), comp: 1 }); }
+    for (const c of doc.comps) { const ps = K.pins(c); if (ps.length === 2 && !DEFS[c.type].chip && c.type !== "SW" && (ps[0][0] === ps[1][0] || ps[0][1] === ps[1][1])) out.push({ a: ps[0], b: ps[1], i: at.i(c.id, 0), comp: 1 }); }
     return out;
   }
 

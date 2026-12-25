@@ -145,7 +145,7 @@
       this.nq = q;
       this.q = Array.from({ length: 4 }, () => new Float64Array(q));    // 電荷・磁束の履歴
       this.iq = [new Float64Array(q), new Float64Array(q)];             // その時間微分
-      this.nonlinear = this.devs.some(d => "DQMT".includes(d.t));
+      this.nonlinear = this.devs.some(d => "DQMTF".includes(d.t));
       this.stats = { iterations: 0, points: 0, rejected: 0 };
     }
 
@@ -168,7 +168,8 @@
         const j = { is: 1e-14, n: 1, cjo: 0, vj: 1, m: 0.5, tt: 0 };   // MOSFET の中にあるボディダイオード
         const dn = p.pol > 0 ? [n[2], n[0]] : [n[0], n[2]];
         add({ t: "D", id: p.id + "#bd", n: dn, m: j, vte: VT, vcrit: VT * Math.log(VT / (Math.SQRT2 * j.is)), bv: 0, v: 0 });
-      } else add(Object.assign({}, p, { n }));
+      } else if (p.t === "F") add(Object.assign({}, p, { n, sw: p.sw.map(s => ({ a: node(s.n[0]), b: node(s.n[1]), th: s.th, w: s.w })) }));
+      else add(Object.assign({}, p, { n }));
     }
 
     /* ---------- スタンプ（方程式に部品を書きこむ） ---------- */
@@ -236,6 +237,19 @@
             const vc = V(d.n[2]) - V(d.n[3]), th = Math.tanh(d.gm * vc / d.imax);
             const i = d.imax * th, g = d.gm * (1 - th * th);
             this.gm(p, m, d.n[2], d.n[3], g); this.cur(p, m, i - g * vc); break;
+          }
+          case "G": this.gm(p, m, d.n[2], d.n[3], d.gm); break;
+          case "F": {                                           // 論理式 P で動く電流源（または抵抗）。しくみは chips.js
+            const s = d.sw.map(w => 0.5 + 0.5 * Math.tanh((V(w.a) - V(w.b) - w.th) / (2 * w.w)));
+            if (d.hold >= 0 && this.freeze) break;
+            const vo = V(p) - V(m), k = d.g ? d.g * vo : d.i0; let P = 0, i = 0;
+            const dP = s.map(() => 0);
+            for (const [c, x] of d.terms) { P += x.reduce((y, j) => y * s[j], c); x.forEach((j, a) => { dP[j] += x.reduce((y, l, b) => a === b ? y : y * s[l], c); }); }
+            i = k * P; d.P = P;
+            if (d.hold >= 0) { const y = s[d.hold]; d.loop = dP[d.hold] * y * (1 - y) / d.sw[d.hold].w; }   // 記憶の一巡利得。1より大きいと不安定
+            d.sw.forEach((w, j) => { const g = k * dP[j] * s[j] * (1 - s[j]) / w.w; if (g) { this.gm(p, m, w.a, w.b, g); i -= g * (V(w.a) - V(w.b)); } });
+            if (d.g) { this.g(p, m, d.g * P); i -= d.g * P * vo; }
+            this.cur(p, m, i); break;
           }
           case "D": this.diode(d, V(p) - V(m)); break;
           case "Q": this.bjt(d, V); break;
@@ -339,8 +353,16 @@
 
     reset() { this.srcScale = 1; this.gshunt = 0; this.initJ = this.nonlinear; this.singular = null; }
 
-    // 直流の動作点。むずかしい回路では、やさしい条件から少しずつ本来の条件へ近づける
+    // ひとりでに発振する回路など、記憶をもつ部品のせいで動作点がないときは、記憶をすべて L にした「電源を入れた瞬間」から始める
     solveOp(mode, x0, log) {
+      try { return this.findOp(mode, x0, log); }
+      catch (e) {
+        if (!this.devs.some(d => d.hold >= 0)) throw e;
+        this.freeze = true; try { return this.findOp(mode); } finally { this.freeze = false; }
+      }
+    }
+    // 直流の動作点。むずかしい回路では、やさしい条件から少しずつ本来の条件へ近づける
+    findOp(mode, x0, log) {
       this.mode = mode; this.reset();
       let x = x0 ? x0.slice() : new Float64Array(this.n);
       if (x0) this.initJ = false;
@@ -456,7 +478,11 @@
         const y = x.slice();
         if (xPrev && hist >= 1) for (let i = 0; i < y.length; i++) y[i] += (x[i] - xPrev[i]) * h / h1;   // 次の値を予想してから解く
         let ok = this.newton(y, 40), next = 2 * h;
-        if (ok && hist >= 2) {                                    // 誤差を見積もって、時間の刻みを決める
+        // 刻みが粗いと、記憶（ラッチ）が H と L の間の不安定な点に居すわる答えも方程式を満たしてしまう。そこを通るときは細かく刻む
+        const wob = ok ? this.devs.find(d => d.loop > 1 && h > d.tau / 8) : null, flip = ok && !wob ? this.devs.find(d => d.tau && h > d.tau / 2 && Math.abs(d.P - d.P0) > .5) : null;
+        if (wob) { ok = false; next = Math.max(h / 8, wob.tau / 10); }
+        if (flip) { ok = false; next = Math.max(h / 8, flip.tau / 3); }   // 切りかわりの瞬間も、遅れの時間より細かく刻む
+        if (wob || flip) ; else if (ok && hist >= 2) {                                    // 誤差を見積もって、時間の刻みを決める
           const est = this.stepLimit(h, h1, h2, hist >= 3);
           if (est < 0.9 * h && h > tmax * 1e-5) { ok = false; next = Math.max(est, h / 8, tmax * 1e-5); } else next = Math.min(next, Math.max(est, tmax * 1e-5));
         } else if (!ok) next = h / 8;
@@ -466,6 +492,7 @@
           if (h < hmin) throw new SimError(`${(t * 1e3).toPrecision(4)} ms のところで計算が進めなくなりました。急な変化をゆるめるか、小さなCやRを足すと落ち着くことがあります。`);
           continue;
         }
+        for (const d of this.devs) if (d.tau) d.P0 = d.P;
         t = this.t; xPrev = x; x = y; ts.push(t); out.push(x.slice());
         q[3].set(q[2]); q[2].set(q[1]); q[1].set(q[0]); iq[1].set(iq[0]);
         h2 = h1; h1 = h; hist++;
