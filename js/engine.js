@@ -9,7 +9,7 @@
  * 画面側からは Worker として、テストからは require() で使えます。
  */
 "use strict";
-(function (root) {
+(function engine(root) {
   const VT = 1.380649e-23 * 300.15 / 1.602176634e-19;   // 熱電圧 (27℃)
   const GMIN = 1e-12, RELTOL = 1e-4, VNTOL = 1e-6, ABSTOL = 1e-12, CHGTOL = 1e-14, TRTOL = 2;
 
@@ -519,5 +519,5 @@
       try { root.postMessage({ id, result: run(prims, an, inside) }); }
       catch (e) { root.postMessage({ id, error: e.message, known: e instanceof SimError }); }
     };
-  } else root.MiniSpice = api;
+  } else (root.WorkerSrc ||= {})["js/engine.js"] = `"use strict";(${engine})(self);`; // ファイルを直接開いたとき用（sim.js の source）
 })(typeof self !== "undefined" ? self : globalThis);

@@ -23,6 +23,8 @@ s = s.replace('import.meta.url', '"file:///"')
 head = '''/* ngspice 45.2 (https://ngspice.sourceforge.io/, BSD-3-Clause ほか) を WebAssembly 化した
    eecircuit-engine 1.9.0 (https://github.com/eelab-dev/EEcircuit-engine, MIT, (c) Danial Chitnis) を改変したものです。
    tools/build-ngspice.py で生成しています。ライセンスは vendor/LICENSES.txt を見てください。 */
+(function ngspice() {
+if (typeof document !== "undefined") { (self.WorkerSrc ||= {})["vendor/ngspice-worker.js"] = `(${ngspice})();`; return; } // ファイルを直接開いたとき用（js/sim.js の source）
 const WASM_B64 = "''' + b64 + '''";
 function decodeWasm() { const b = atob(WASM_B64), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
 '''
@@ -46,5 +48,6 @@ self.onmessage = ev => {
     } catch (e) { self.postMessage({ id, errors: [String(e && e.message || e)] }); }
   });
 };
+})();
 '''
 open(out, 'w').write(head + s + tail)

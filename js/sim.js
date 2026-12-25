@@ -74,6 +74,11 @@
     constructor(url, onProgress) { this.url = url; this.onProgress = onProgress; this.jobs = new Map(); this.id = 0; }
     async source() {
       if (this.blob) return this.blob;
+      // PCのファイルを直接開いたとき (file:) は fetch が使えないので、script として読み、自分自身のソースを受けとる
+      if (location.protocol === "file:") {
+        await new Promise((ok, ng) => { const s = document.createElement("script"); s.src = this.url; s.onload = ok; s.onerror = () => ng(new Error("読みこみに失敗しました")); document.head.append(s); });
+        return this.blob = URL.createObjectURL(new Blob([root.WorkerSrc[this.url]], { type: "text/javascript" }));
+      }
       const r = await fetch(this.url); if (!r.ok) throw new Error("読みこみに失敗しました (" + r.status + ")");
       if (!r.body || !this.onProgress) return this.blob = URL.createObjectURL(new Blob([await r.text()], { type: "text/javascript" }));
       const parts = [], rd = r.body.getReader(); let got = 0;
