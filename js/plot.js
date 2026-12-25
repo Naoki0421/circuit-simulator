@@ -94,5 +94,5 @@
     if (!win) { const k = Math.round(f0 * T), f = mag[k - 1]; let s = 0; for (let h = 2; h * k <= n; h++) s += mag[h * k - 1] ** 2; if (f > 1e-9) thd = Math.sqrt(s) / f * 100; }
     return { x: fx, mag, thd };
   }
-  root.Plot = { render, at, measure, fft, PRINT, SCREEN };
+  root.Plot = { ticks, render, at, measure, fft, PRINT, SCREEN };
 })(self);
