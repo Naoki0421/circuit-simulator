@@ -7,10 +7,16 @@
   const PRINT = { ink: "#1d1b26", wire: "#1d1b26", soft: "#57536b", paper: "#ffffff", sel: "#2743d6", hot: "#d63a2f", tag: "#ffffff", tagInk: "#1d1b26", cur: "#c2371f" };
   const FONT = "'IBM Plex Sans JP','Hiragino Sans','Yu Gothic UI',Meiryo,sans-serif";
 
-  function symbol(c, T, box) {
-    const d = DEFS[c.type], st = { box };
+  function symbol(c, T, box, at, conn) {
+    const d = DEFS[c.type], st = { box }; let live = "";
+    if (at) {                                                          // 光る・動く・数字が出る部品
+      const v = i => at.v(conn.net.get(`${c.id}:${i}`)), I = i => at.i(c.id, i); st.on = d.on && d.on(v, c.p);
+      if (d.live) { const l = d.live(v, I, c.p); if (l.k > .02) live = `<circle cx="${l.x}" cy="${l.y}" r="${l.r}" fill="#ffc400" fill-opacity="${(.75 * l.k).toFixed(3)}"/>`; }
+      if (d.seg) live = `<path d="${d.seg(v, c.p)}" transform="translate(12 0)" stroke="${T.hot}" stroke-width="6" stroke-linecap="round" fill="none"/>`;
+    }
+    if (d.segAll) live = `<path d="${d.segAll}" transform="translate(12 0)" stroke="${T.soft}" stroke-opacity=".18" stroke-width="6" stroke-linecap="round" fill="none"/>` + live;
     const t = `translate(${c.x * G} ${c.y * G}) rotate(${90 * c.rot})${c.flip ? " scale(-1 1)" : ""}`;
-    return `<g transform="${t}"><path d="${d.draw(st, c.p)}" fill="none" stroke="${T.ink}" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter"/>${d.fill ? `<path d="${d.fill}" fill="${T.ink}"/>` : ""}</g>${d.marks ? marks(c, d.marks(c.p), T) : ""}`;
+    return `<g transform="${t}">${live}<path d="${d.draw(st, c.p)}" fill="none" stroke="${T.ink}" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter"/>${d.fill ? `<path d="${d.fill}" fill="${T.ink}"/>` : ""}</g>${d.marks ? marks(c, d.marks(c.p), T) : ""}`;
   }
 
   // 部品の中の文字。部品を回しても、文字は横向きのまま
@@ -33,7 +39,9 @@
     const ps = K.pins(c), horiz = !d.chip && ps.length === 2 && ps[0][1] === ps[1][1];
     if (horiz) return [{ x: cx, y: y0 - 6, a: "middle", s: c.name, b: 1, k: "name" }, { x: cx, y: y1 + 15, a: "middle", s: val, k: "value" }, ...extra.map((s, i) => ({ x: cx, y: y1 + 31 + i * 16, a: "middle", s, cur: 1 }))];
     if (d.lab === "in") return [{ x: cx, y: (y0 + y1) / 2 - 14, a: "middle", s: c.name, b: 1, k: "name" }, { x: cx, y: (y0 + y1) / 2 + 26, a: "middle", s: val, k: "value" }];
-    if (d.lab === "above") {
+    if (d.lab === "left") return [c.name, val, ...extra].filter((s, i) => s || i === 1).map((s, i) => ({ x: x0 - 6, y: (y0 + y1) / 2 - 4 + (i > 1 ? i - 1 : i) * 16, a: "end", s, b: i === 0, cur: i > 1, k: ["name", "value"][i] })).filter(t => t.s);
+    if (d.lab === "coil") { const o = K.xform(c, [-60, -26]), x = c.x * G + o[0], y = c.y * G + o[1]; return [{ x, y, a: "start", s: c.name, b: 1, k: "name" }, { x, y: y + 15, a: "start", s: val, k: "value" }, ...extra.map(s => ({ x, y: y + 46, a: "start", s, cur: 1 }))]; }
+    if (d.lab === "above" && (!(c.rot & 1) || ps.some(p => p[0] * G > x1))) {           // 回した部品は、右に端子がなければ右に書く
       const o = d.labX || 0, a = o ? "start" : "middle", low = [...(val || !d.chip ? [{ s: val, k: "value" }] : []), ...extra.map(s => ({ s, cur: 1 }))];
       return [{ x: cx + o, y: y0 - 6, a, s: c.name, b: 1, k: "name" }, ...low.map((t, i) => Object.assign({ x: cx + o, y: y1 + 13 + i * 16, a }, t))];
     }
@@ -62,6 +70,7 @@
   function note(c, at, conn) {                                       // 部品のそばに出す文字
     const ps = K.pins(c), v = i => at.v(conn.net.get(`${c.id}:${i}`));
     const d = DEFS[c.type];
+    if (d.note) return d.note(v, k => at.i(c.id, k), c.p, at, c);
     if (d.lab === "in") return [];
     if (d.state) return [(d.stateName || "") + (d.state(v) > (d.high ? d.high(v) : K.parseNum(c.p.vdd) / 2) ? "H" : "L")];
     if (d.own || d.chip && d.out != null) return [`出力 ${f3(-at.i(c.id, d.out), "A")}`];
@@ -144,7 +153,7 @@
     for (const c of doc.comps) {
       const s = sel.has("c" + c.id), b = K.bbox(c); busy.push(b);
       if (s) out.push(`<rect x="${b[0] - 5}" y="${b[1] - 5}" width="${b[2] - b[0] + 10}" height="${b[3] - b[1] + 10}" rx="2" fill="${T.sel}" fill-opacity=".1" stroke="${T.sel}" stroke-opacity=".55"/>`);
-      out.push(symbol(c, T, o.box));
+      out.push(symbol(c, T, o.box, at, conn));
       for (const t of texts(c, notes.get(c.id))) {
         busy.push(rectOf(t));
         if (o.editing === c.id && t.k === "value") continue;

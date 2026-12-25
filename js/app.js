@@ -102,7 +102,7 @@ function tunePart() {
 function reader(r, g) {
   let conn = null, map; const same = c => { const a = r.comps.get(c.id); return a && a.type === c.type; };
   const net = n => { if (n === "0") return 0; if (conn !== ed.conn) { conn = ed.conn; map = new Map(); for (const q of conn.pinList) { const k = conn.net.get(`${q.c.id}:${q.i}`); if (!map.has(k) && same(q.c)) map.set(k, q); } } const q = map.get(n); return q ? g(r.pinV(q.c.id, q.i)) : 0; };
-  return { v: net, i: (c, p) => { const q = ed.doc.comps.find(q => q.id === c); return q && same(q) && DEFS[q.type].prefix ? g(r.pinI(c, p)) : 0; } };
+  return { run: S.runs[0] && S.runs[0].res.kind === "tran" ? S.runs[0].res : null, v: net, i: (c, p) => { const q = ed.doc.comps.find(q => q.id === c); return q && same(q) && DEFS[q.type].prefix ? g(r.pinI(c, p)) : 0; } };
 }
 function atNow() {
   const w = ed.doc.sweep, wc = w.on && ed.doc.comps.find(c => c.id === w.c), same = q => { const c = q.res.comps.get(w.c); return c && Math.abs(parseNum(c.p[w.k]) - parseNum(wc.p[w.k])) <= 1e-9 * Math.abs(parseNum(wc.p[w.k])); };   // 値をふっているときは、図と同じ値の回を使う
@@ -381,12 +381,26 @@ $("inline").addEventListener("keydown", e => { e.stopPropagation(); if (e.isComp
 $("inline").addEventListener("blur", () => closeInline());
 
 /* ---------- 部品のならび ---------- */
-const GROUPS = [["基本", ["R", "C", "L", "V", "I", "GND", "LABEL", "SW", "POT", "XF"]], ["ダイオード・トランジスタ", ["D", "LED", "ZD", "NPN", "PNP", "NMOS", "PMOS"]], ["アナログIC", ["OA", "CMP", "T555", "REG", "VCVS", "VCCS"]], ["デジタル", ["LIN", "NOT", "AND", "OR", "NAND", "NOR", "XOR", "XNOR", "DFF"]]], PARTS = GROUPS.flatMap(g => g[1]);
+const GROUPS = [["よく使う", "R C L V BAT GND SW D LED NPN OA LABEL"], ["電源・計器", "V BAT ACV AC3 I SOLAR VM AM WM GND LABEL"], ["R・C・L・トランス", "R POT C CP VC L XF XFC XTAL FUSE"], ["スイッチ・リレー", "SW PBA PBB SPDT SW4 RELAY TLR"], ["ランプ・モーター", "LAMP MOTOR BUZ SP"], ["ダイオード・サイリスタ", "D LED ZD BRIDGE VARI VAR DIAC SCR TRIAC"], ["トランジスタ", "NPN PNP NMOS PMOS NJF PJF IGBT"], ["光・温度のセンサ", "CDS PD PT PC THERM"], ["アナログIC", "OA CMP T555 REG MUL VCVS VCCS"], ["デジタル", "LIN NOT BUF AND OR NAND NOR XOR XNOR RSFF JKFF DFF SEG7"]].map(([g, l]) => [g, l.split(" ")]), PARTS = [...new Set(GROUPS.flatMap(g => g[1]))];
+// 名前とちがう呼び方でも見つかるように
+const ALSO = { R: "抵抗器 resistor", C: "キャパシタ セラミック", CP: "ケミコン キャパシタ", L: "インダクタ リアクトル", POT: "ボリューム 可変抵抗", XF: "変圧器 トランス", XFC: "変圧器 中間タップ", GND: "接地 アース グランド 0V", LABEL: "ネット名", V: "直流電源 信号源 発振器 方形波 正弦波", BAT: "直流電源 乾電池", ACV: "コンセント 商用電源", FUSE: "保護", LAMP: "ランプ 負荷", MOTOR: "モータ 電動機", NPN: "バイポーラ", PNP: "バイポーラ", NMOS: "FET 電界効果", PMOS: "FET 電界効果", NJF: "JFET 電界効果", PJF: "JFET 電界効果", OA: "増幅", CMP: "比較器", T555: "タイマ", REG: "7805 レギュレータ 安定化", MUL: "乗算器 AM変調", CDS: "光センサ フォトレジスタ 光導電セル", PD: "フォトダイオード 光センサ", PT: "フォトトランジスタ 光センサ", PC: "フォトカプラ 絶縁", THERM: "温度センサ", ZD: "定電圧ダイオード", VARI: "バリキャップ", VAR: "サージ", SCR: "シリコン制御整流", BRIDGE: "整流", SPDT: "三路 切換", SW4: "四路", TLR: "限時", RELAY: "電磁継電器 接点", PBA: "メーク ボタン", PBB: "ブレーク ボタン", LIN: "入力 クロック HL", NOT: "インバータ 否定", AND: "論理積", OR: "論理和", XOR: "排他的論理和", DFF: "FF ラッチ", JKFF: "FF", RSFF: "FF ラッチ", SEG7: "LED 数字 デコーダ", XTAL: "クリスタル", SOLAR: "ソーラー" };
+const plain = s => s.normalize("NFKC").toLowerCase().replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 96)).replace(/[\sー・]/g, "");
 const partButton = t => {
   const c = { type: t, x: 0, y: 0, rot: 0, p: Ckt.defaults(t) }, [cx, cy, w, h] = DEFS[t].view || [0, t === "GND" ? 10 : t === "LABEL" ? -6 : 0, 124, 86];
   return `<button data-part="${t}" aria-pressed="false" title="クリックか、図の上へドラッグ"><svg viewBox="${cx - w / 2} ${cy - h / 2} ${w} ${h}" aria-hidden="true">${Draw.symbol(c, Draw.SCREEN, false)}</svg>${esc(DEFS[t].name.replace(" トランジスタ", ""))}${DEFS[t].key ? `<kbd>${DEFS[t].key.toUpperCase()}</kbd>` : ""}</button>`;
 };
-$("palette").innerHTML = GROUPS.map(([g, l]) => `<h3>${g}</h3>${l.map(partButton).join("")}`).join("");
+$("palette").innerHTML = `<input id="find" type="search" placeholder="部品をさがす" aria-label="部品をさがす" autocomplete="off" spellcheck="false"><p id="none" hidden>見つかりませんでした。別の名前でも試してみてください</p>` + GROUPS.map(([g, l], i) => `<h3><button data-group aria-expanded="${!i}">${g}</button></h3><div class="parts"${i ? " hidden" : ""}>${l.map(partButton).join("")}</div>`).join("");
+{
+  const el = $("palette"), find = $("find"), heads = [...el.querySelectorAll("[data-group]")], show = (h, on) => { h.setAttribute("aria-expanded", on); h.parentNode.nextElementSibling.hidden = !on; }; let was = null;
+  const search = () => {                                               // さがしている間は、同じ部品を1つだけ出す
+    const q = plain(find.value), seen = new Set(); if (q && !was) was = heads.map(h => h.getAttribute("aria-expanded") === "true");
+    heads.forEach((h, i) => { const bs = [...h.parentNode.nextElementSibling.children]; let n = 0; bs.forEach(b => { const t = b.dataset.part, ok = !q || !seen.has(t) && plain(`${DEFS[t].name} ${DEFS[t].prefix} ${ALSO[t] || ""}`).includes(q); if (q && ok) seen.add(t); b.hidden = !ok; n += ok; }); h.parentNode.hidden = !n; if (q || was) show(h, q ? n > 0 : was[i]); });
+    if (!q) was = null; $("none").hidden = !q || seen.size > 0;
+  };
+  find.addEventListener("input", search);
+  find.addEventListener("keydown", e => { e.stopPropagation(); if (e.isComposing) return; if (e.key === "Escape") { find.value = ""; search(); $("canvas").focus(); } if (e.key === "Enter") { const b = [...el.querySelectorAll("[data-part]")].find(b => !b.hidden && !b.parentNode.hidden); if (b && find.value.trim()) b.click(); } });
+  el.addEventListener("click", e => { const h = e.target.closest("[data-group]"); if (h) show(h, h.getAttribute("aria-expanded") !== "true"); });
+}
 {
   let d = null; const el = $("palette");
   el.addEventListener("pointerdown", e => { const b = e.target.closest("[data-part]"); if (b && !e.button) d = { t: b.dataset.part, x: e.clientX, y: e.clientY }; });
@@ -423,7 +437,10 @@ function loadDoc(d) { d.probes.forEach((p, i) => { if (p.color == null) p.color 
 let thumbs = null;
 $("btnExamples").onclick = () => {
   thumbs ||= Examples.list.map(x => { const d = Examples.build(x); return Draw.standalone(d, Ckt.connect(d)).replace(/ width="[\d.]+" height="[\d.]+" font/, " font"); });
-  open(head("お手本の回路") + `<p>開いてから、自由に書きかえて大丈夫です。いま描いている回路は、開いたあとに「戻す」で取りもどせます。</p>` + [...new Set(["はじめの一歩", ...Examples.list.map(x => x.group)])].map(g => `<h3>${esc(g)}</h3><div class="cards">${Examples.list.map((x, i) => x.group === g ? `<button data-ex="${i}">${thumbs[i]}<b>${esc(x.title)}</b><small>${esc(x.note)}</small></button>` : "").join("")}</div>`).join(""));
+  open(head("お手本の回路") + `<p>開いてから、自由に書きかえて大丈夫です。いま描いている回路は、開いたあとに「戻す」で取りもどせます。</p><div class="pick"><input id="exFind" type="search" placeholder="お手本をさがす" aria-label="お手本をさがす" autocomplete="off"><button class="chip" data-field="" aria-pressed="true">すべて</button>${Examples.groups.map(g => `<button class="chip" data-field="${esc(g)}" aria-pressed="false">${esc(g)}</button>`).join("")}</div><p id="exNone" hidden>見つかりませんでした。別のことばでも試してみてください</p>` + Examples.groups.map(g => `<section data-sec="${esc(g)}"><h3>${esc(g)}</h3><div class="cards">${Examples.list.map((x, i) => x.group === g ? `<button data-ex="${i}">${thumbs[i]}<b>${esc(x.title)}</b><small>${esc(x.note)}</small></button>` : "").join("")}</div></section>`).join(""));
+  let field = "";
+  const pick = () => { const q = plain($("exFind").value); let all = 0; $("dlgBody").querySelectorAll("[data-sec]").forEach(s => { let n = 0; s.querySelectorAll("[data-ex]").forEach(b => { const x = Examples.list[+b.dataset.ex], ok = plain(x.title + x.note + x.group).includes(q); b.hidden = !ok; n += ok; }); s.hidden = !n || !!field && s.dataset.sec !== field; if (!s.hidden) all += n; }); $("exNone").hidden = all > 0; };
+  $("exFind").oninput = pick; $("dlgBody").querySelectorAll("[data-field]").forEach(b => { b.onclick = () => { field = b.dataset.field; $("dlgBody").querySelectorAll("[data-field]").forEach(o => o.setAttribute("aria-pressed", o === b)); pick(); }; });
   $("dlgBody").onclick = e => { const b = e.target.closest("[data-ex]"); if (b) { replaceDoc(Examples.build(Examples.list[+b.dataset.ex])); dlg.close(); toast(Examples.list[+b.dataset.ex].title + " を開きました"); } };
 };
 function replaceDoc(d) { const prev = ed.last, st = ed.undoStack; loadDoc(d); ed.undoStack = [...st, prev]; undoState(); }
@@ -432,7 +449,7 @@ $("btnOpen").onclick = () => $("file").click();
 async function readFile(f) { try { replaceDoc(clean(JSON.parse(await f.text()))); toast("開きました"); } catch (e) { toast(e instanceof SyntaxError ? "このアプリの回路ファイル（.json）を選んでください" : e.message); } }
 $("file").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) readFile(f); };
 document.addEventListener("dragover", e => e.preventDefault()); document.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) readFile(f); });
-$("btnHelp").onclick = () => open(head("使い方") + `<p>部品を置いて、線でつなぐと、すぐに計算が始まります。GND（0Vの基準）を1つ置くのを忘れずに。</p><h3>描く</h3><div class="keys">${[["R C L", "抵抗・コンデンサ・コイル"], ["V I G", "電圧源・電流源・GND"], ["D E Z", "ダイオード・LED・ツェナー"], ["Q M O", "NPN・NMOS・オペアンプ"], ["S T N", "スイッチ・トランス・ラベル"], ["スペース", "回す"], ["X", "左右に反転"], ["W", "配線"], ["P", "測る"], ["0", "全体を表示"], ["Ctrl+Z / Y", "戻す・やり直す"], ["Ctrl+C / V / D", "コピー・貼りつけ・複製"], ["Delete", "消す"], ["矢印", "1マス動かす"]].map(([k, t]) => `<div><kbd>${k}</kbd>${t}</div>`).join("")}</div>
+$("btnHelp").onclick = () => open(head("使い方") + `<p>部品を置いて、線でつなぐと、すぐに計算が始まります。GND（0Vの基準）を1つ置くのを忘れずに。</p><h3>描く</h3><div class="keys">${[["R C L", "R・C・L・トランス"], ["V I G", "電圧源・電流源・GND"], ["D E Z", "ダイオード・LED・ツェナー"], ["Q M O", "NPN・NMOS・オペアンプ"], ["S T N", "スイッチ・トランス・ラベル"], ["スペース", "回す"], ["X", "左右に反転"], ["W", "配線"], ["P", "測る"], ["0", "全体を表示"], ["Ctrl+Z / Y", "戻す・やり直す"], ["Ctrl+C / V / D", "コピー・貼りつけ・複製"], ["Delete", "消す"], ["矢印", "1マス動かす"]].map(([k, t]) => `<div><kbd>${k}</kbd>${t}</div>`).join("")}</div>
 <h3>知っていると楽なこと</h3><ul><li>抵抗などを線の上に置くと、線のあいだに自動で入ります。</li><li>線を引いている途中で部品のキーを押すと、線の先にその部品が付きます。</li><li>部品を動かしても、線はつながったままついてきます。線そのものもドラッグで動かせます。</li><li>値は、図の上でダブルクリックすると書きかえられます。Tab で次の部品へ移ります。</li><li>値は 4.7k、4k7、100n、10u、1M のように書けます。m はミリ、M はメガです。</li><li>値の下のつまみを動かすと、波形や電圧がその場で変わります。</li><li>波形の図をクリックするとカーソルAが出て、その瞬間の電圧と電流が回路図に重なります。</li></ul>
 <h3>負荷線の見かた</h3><p>「負荷線」のタブでは、トランジスタの特性曲線に、まわりの回路が決める線を重ねます。2つの交わるところが動作点です。つまみで抵抗を動かすと、点も動きます。点が左上や右下に寄りすぎると、波形がつぶれる様子が赤く出ます。この画面は、いつも自作エンジンで計算します。</p><h3>計算について</h3><p>ふだんは、このアプリのために書いた計算エンジンが、自動で計算します。答えが合っているか確かめたいときは、「エンジンのしくみ」のタブから、オープンソースの定番「ngspice」でも計算できます。トランジスタなどのモデルは、学習用に簡略化しています。型番は目安で、メーカーの公式モデルではありません。</p><p><label><input type="checkbox" id="boxR" ${S.box ? "checked" : ""}> 抵抗を箱の形で描く（JIS・IECの記号）</label></p><p style="font-size:13px;color:var(--soft)">ngspice 45.2（BSD-3-Clause ほか）と EEcircuit-engine 1.9.0（MIT）を使っています。ライセンスの全文は vendor/LICENSES.txt にあります。</p>`);
 dlg.addEventListener("change", e => { if (e.target.id === "boxR") { S.box = e.target.checked; save(); bias(); } });
@@ -505,7 +522,7 @@ ed = new Editor($("canvas"), {
 });
 let saved = null; try { saved = JSON.parse(localStorage.getItem(STORE)); } catch {}
 if (saved && saved.ui) { Object.assign(S, { showV: saved.ui.showV !== false, showI: saved.ui.showI !== false, box: !!saved.ui.box, eng: ["mini", "ng"].includes(saved.ui.eng) ? saved.ui.eng : "mini" }); if (saved.ui.dockH) S.setDock(+saved.ui.dockH || 40); }
-let first; try { first = clean(saved.doc); } catch { first = Examples.build(Examples.list[0]); }
+let first; try { first = clean(saved.doc); } catch { first = Examples.build(Examples.list.find(x => x.id === "bias")); }
 loadDoc(first);
 { const ro = new ResizeObserver(() => { drawPlot(); }); ro.observe($("plotWrap")); ro.observe($("loadWrap")); }
 window.App = { S, ed, run, loadDoc };

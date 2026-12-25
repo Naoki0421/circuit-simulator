@@ -161,5 +161,8 @@
     });
   }
 
-  for (const [k, d] of Object.entries(T)) { d.chip = true; DEFS[k] = d; if (d.sense) K.SENSE[k] = d.sense; }
+  K.Logic = { v, add, and, not, or, or2, xor, latch, state, level, mem, sharp, output, ring, base, VDD, TD, volt, install };
+  function install(parts) { for (const [k, d] of Object.entries(parts)) { if (d.chip === undefined) d.chip = true; DEFS[k] = d; if (d.sense) K.SENSE[k] = d.sense; } }
+  install(T);
+
 })(typeof self !== "undefined" ? self : globalThis);
