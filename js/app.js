@@ -95,6 +95,8 @@ function build() {
   const type = S.runs[0].res.kind, panels = new Map(), panel = (id, unit, title, min) => { if (!panels.has(id)) panels.set(id, { unit, title, min, traces: [] }); return panels.get(id).traces; };
   const labels = [...new Set(S.runs.map(r => r.run))], both = S.eng === "both";
   const fft = S.fft && type === "tran";
+  // デジタルの信号が3本以上あるときは、重ねずに1本ずつ段を分ける（タイミング図）
+  const dig = new Set(ed.conn.pinList.filter(q => DEFS[q.c.type].self).map(q => ed.conn.net.get(`${q.c.id}:${q.i}`))), isDig = p => p.kind === "v" && dig.has(ed.conn.net.get(`${p.c}:${p.pin}`)), split = type === "tran" && ed.doc.probes.filter(isDig).length > 2;
   ed.doc.probes.forEach((p, k) => {
     const unit = p.kind === "i" ? "A" : p.kind === "p" ? "W" : "V", name = pname(p); if (type === "ac" && p.kind === "p") return;
     for (const r of S.runs) {
@@ -109,7 +111,8 @@ function build() {
       } else if (fft) {
         const src = ed.doc.comps.filter(c => (c.type === "V" || c.type === "I") && /sin|square|tri/.test(c.p.kind)).map(c => parseNum(c.p.freq)), f0 = src.length ? Math.min(...src) : 0, F = Plot.fft(x, y, f0);
         panel("f" + unit, "dB", "周波数ごとの大きさ").push(Object.assign({}, base, { thd: F.thd, x: F.x, y: F.mag.map(v => 20 * Math.log10(Math.max(1e-9, v))) }));
-      } else panel(unit, unit, "", unit === "V" ? 1e-6 : 1e-9).push(Object.assign({}, base, { x, y }));
+      } else if (split && isDig(p)) panel("d" + k, "V", name, 1e-6).push(Object.assign({}, base, { x, y, tag: r.run ? base.tag : "" }));
+      else panel(unit, unit, "", unit === "V" ? 1e-6 : 1e-9).push(Object.assign({}, base, { x, y }));
     }
   });
   const all = [...panels.values()]; if (!all.length || !all[0].traces.length) return; const x = all[0].traces[0].x;
@@ -159,8 +162,8 @@ function opRows() {
   const nets = [["場所", "電圧", ...(n ? ["ngspice"] : [])]], parts = [["部品", "電圧", "電流", "電力", "状態", ...(n ? ["電流 (ngspice)"] : [])]], f = Draw.f3;
   for (const [k, l] of names) if (k !== "0") nets.push([(ed.conn.labels.get(k) ? ed.conn.labels.get(k) + "　" : "") + l.slice(0, 4).join(" ") + (l.length > 4 ? " …" : ""), fmt(at.v(k), "V"), ...(n ? [fmt(n.net(k)[0], "V")] : [])]);
   for (const c of d.comps) {
-    if (!DEFS[c.type].prefix || !o.comps.has(c.id)) continue; const tr = /NPN|PNP|MOS/.test(c.type), v = tr ? o.pinV(c.id, 0)[0] - o.pinV(c.id, 2)[0] : c.type === "OA" ? o.pinV(c.id, 2)[0] : o.diff(c.id)[0], ip = c.type === "OA" ? 2 : 0;
-    parts.push([c.name, (tr ? (/MOS/.test(c.type) ? "Vds " : "Vce ") : "") + f(v, "V"), f(o.pinI(c.id, ip)[0], "A"), c.type === "OA" ? "–" : f(o.power(c.id)[0], "W"), Draw.region(c, at, ed.conn) + (tr && !/MOS/.test(c.type) && Math.abs(o.pinI(c.id, 1)[0]) > 1e-9 ? `　hFE ${Math.abs(o.pinI(c.id, 0)[0] / o.pinI(c.id, 1)[0]).toFixed(0)}` : ""), ...(n ? [f(n.pinI(c.id, ip)[0], "A")] : [])]);
+    if (!DEFS[c.type].prefix || !o.comps.has(c.id)) continue; const tr = /NPN|PNP|MOS/.test(c.type), v = tr ? o.pinV(c.id, 0)[0] - o.pinV(c.id, 2)[0] : DEFS[c.type].out != null ? o.pinV(c.id, DEFS[c.type].out)[0] : o.diff(c.id)[0], ip = DEFS[c.type].out || 0;
+    parts.push([c.name, (tr ? (/MOS/.test(c.type) ? "Vds " : "Vce ") : "") + f(v, "V"), f(o.pinI(c.id, ip)[0], "A"), DEFS[c.type].own ? "–" : f(o.power(c.id)[0], "W"), Draw.region(c, at, ed.conn) + (tr && !/MOS/.test(c.type) && Math.abs(o.pinI(c.id, 1)[0]) > 1e-9 ? `　hFE ${Math.abs(o.pinI(c.id, 0)[0] / o.pinI(c.id, 1)[0]).toFixed(0)}` : ""), ...(n ? [f(n.pinI(c.id, ip)[0], "A")] : [])]);
   }
   return { nets, parts };
 }
@@ -273,7 +276,7 @@ function inspector() {
   }
   h += acts;
   if (d.prefix) { const tr = /NPN|PNP|MOS/.test(c.type), on = (k, pin) => ed.doc.probes.some(p => p.c === c.id && p.kind === k && (pin == null || p.pin === pin)), b = (k, pin, l) => `<button class="chip" data-pr="${k}:${pin ?? 0}" aria-pressed="${on(k, pin)}">${l}</button>`;
-    h += `<label>波形を見る</label><div class="row" style="margin-top:4px">${tr ? b("i", 0, /MOS/.test(c.type) ? "Id" : "Ic") + (/MOS/.test(c.type) ? "" : b("i", 1, "Ib")) : c.type === "OA" ? b("i", 2, "出力電流") : b("i", 0, "電流")}${tr || c.type === "OA" ? "" : b("vd", null, "両端の電圧")}${c.type === "OA" ? "" : b("p", null, "電力")}</div><dl class="read" id="read"></dl>`; }
+    h += `<label>波形を見る</label><div class="row" style="margin-top:4px">${tr ? b("i", 0, /MOS/.test(c.type) ? "Id" : "Ic") + (/MOS/.test(c.type) ? "" : b("i", 1, "Ib")) : d.out != null ? b("i", d.out, "出力電流") : b("i", 0, "電流")}${tr || d.out != null ? "" : b("vd", null, "両端の電圧")}${d.own ? "" : b("p", null, "電力")}</div><dl class="read" id="read"></dl>`; }
   el.innerHTML = h; readout();
 }
 function readout() {
@@ -282,8 +285,9 @@ function readout() {
   if (c.type === "NPN" || c.type === "PNP") r.push(["Vbe", f(v(1) - v(2), "V")], ["Vce", f(v(0) - v(2), "V")], ["Ib", f(i(1), "A")], ["Ic", f(i(0), "A")], ["Ic ÷ Ib", Math.abs(i(1)) > 1e-10 ? (i(0) / i(1)).toFixed(0) : "–"], ["状態", Draw.region(c, at, ed.conn) + "領域"]);
   else if (/MOS/.test(c.type)) r.push(["Vgs", f(v(1) - v(2), "V")], ["Vds", f(v(0) - v(2), "V")], ["Id", f(i(0), "A")], ["状態", Draw.region(c, at, ed.conn) + "領域"]);
   else if (c.type === "OA") r.push(["＋入力", f(v(0), "V")], ["−入力", f(v(1), "V")], ["出力", f(v(2), "V")], ["出力電流", f(-i(2), "A")]);
+  else if (DEFS[c.type].chip) { const d = DEFS[c.type]; d.pinNames.forEach((n, k) => r.push([n || "出力", f(v(k), "V")])); r.push([d.out != null ? "出力電流" : "電流", f(d.out != null ? -i(d.out) : i(0), "A")]); }
   else r.push(["両端の電圧", f(v(0) - v(1), "V")], ["電流", f(i(0), "A")]);
-  if (c.type !== "OA") r.push(["電力", f(DEFS[c.type].pins.reduce((s, _, k) => s + v(k) * i(k), 0), "W")]);
+  if (!DEFS[c.type].own) r.push(["電力", f(DEFS[c.type].pins.reduce((s, _, k) => s + v(k) * i(k), 0), "W")]);
   el.innerHTML = r.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join("");
 }
 const setParam = (c, k, v, why) => { c.p[k] = v; ed.commit(why || "p" + c.id + k); };
@@ -307,7 +311,7 @@ function toggle(p) {
   ed.commit(); if (S.tab === "op" || S.tab === "inside") toast("波形は「時間で見る」などのタブに出ます");
 }
 function probe(h) {
-  if (h.kind === "comp") { const t = h.c.type; if (t === "GND" || t === "LABEL") return; return toggle({ kind: "i", c: h.c.id, pin: t === "OA" ? 2 : 0 }); }
+  if (h.kind === "comp") { const t = h.c.type; if (t === "GND" || t === "LABEL") return; return toggle({ kind: "i", c: h.c.id, pin: DEFS[t].out || 0 }); }
   let q = h.kind === "pin" ? { c: h.c, i: h.i } : null;
   if (!q || q.c.type === "GND") { const geoId = h.w ? ed.conn.geo.get("w" + h.w.id) : null, net = h.w ? ed.conn.wireNet.get(h.w.id) : q ? "0" : null; if (net === "0") return toast("ここはGND（いつも0V）です"); const cs = ed.conn.pinList.filter(x => geoId ? ed.conn.geo.get(x.k) === geoId : false).sort((a, b) => ("GND LABEL".includes(a.c.type) ? 1 : 0) - ("GND LABEL".includes(b.c.type) ? 1 : 0) || Math.hypot(a.p[0] - h.p[0], a.p[1] - h.p[1]) - Math.hypot(b.p[0] - h.p[0], b.p[1] - h.p[1])); q = cs[0]; }
   if (!q) return toast("ここは、まだどの部品にもつながっていません"); if (ed.conn.net.get(`${q.c.id}:${q.i}`) === "0") return toast("ここはGND（いつも0V）です");
@@ -326,8 +330,12 @@ $("inline").addEventListener("keydown", e => { e.stopPropagation(); if (e.isComp
 $("inline").addEventListener("blur", () => closeInline());
 
 /* ---------- 部品のならび ---------- */
-const PARTS = ["R", "C", "L", "V", "I", "GND", "LABEL", "SW", "D", "LED", "ZD", "POT", "NPN", "PNP", "NMOS", "PMOS", "OA", "XF"];
-$("palette").innerHTML = PARTS.map(t => { const c = { type: t, x: 0, y: 0, rot: 0, p: Ckt.defaults(t) }, y = t === "GND" ? 10 : t === "LABEL" ? -6 : 0; return `<button data-part="${t}" aria-pressed="false" title="クリックか、図の上へドラッグ"><svg viewBox="-62 ${y - 43} 124 86" aria-hidden="true">${Draw.symbol(c, Draw.SCREEN, false)}</svg>${esc(DEFS[t].name.replace(" トランジスタ", ""))}${DEFS[t].key ? `<kbd>${DEFS[t].key.toUpperCase()}</kbd>` : ""}</button>`; }).join("");
+const GROUPS = [["基本", ["R", "C", "L", "V", "I", "GND", "LABEL", "SW", "POT", "XF"]], ["ダイオード・トランジスタ", ["D", "LED", "ZD", "NPN", "PNP", "NMOS", "PMOS"]], ["アナログIC", ["OA", "CMP", "T555", "REG", "VCVS", "VCCS"]], ["デジタル", ["LIN", "NOT", "AND", "OR", "NAND", "NOR", "XOR", "XNOR", "DFF"]]], PARTS = GROUPS.flatMap(g => g[1]);
+const partButton = t => {
+  const c = { type: t, x: 0, y: 0, rot: 0, p: Ckt.defaults(t) }, [cx, cy, w, h] = DEFS[t].view || [0, t === "GND" ? 10 : t === "LABEL" ? -6 : 0, 124, 86];
+  return `<button data-part="${t}" aria-pressed="false" title="クリックか、図の上へドラッグ"><svg viewBox="${cx - w / 2} ${cy - h / 2} ${w} ${h}" aria-hidden="true">${Draw.symbol(c, Draw.SCREEN, false)}</svg>${esc(DEFS[t].name.replace(" トランジスタ", ""))}${DEFS[t].key ? `<kbd>${DEFS[t].key.toUpperCase()}</kbd>` : ""}</button>`;
+};
+$("palette").innerHTML = GROUPS.map(([g, l]) => `<h3>${g}</h3>${l.map(partButton).join("")}`).join("");
 {
   let d = null; const el = $("palette");
   el.addEventListener("pointerdown", e => { const b = e.target.closest("[data-part]"); if (b && !e.button) d = { t: b.dataset.part, x: e.clientX, y: e.clientY }; });

@@ -20,6 +20,7 @@ header button{flex:none;font-weight:700}header button:hover{background:#ffffff66
 header .solid{background:#1d1b26;color:#fff}header .solid:hover{background:#3a3650}
 main{display:grid;grid-template-columns:188px minmax(0,1fr);min-height:0}
 #palette{background:var(--yolk2);overflow-y:auto;padding:6px 8px 12px;display:grid;grid-template-columns:1fr 1fr;gap:4px;align-content:start;scrollbar-width:thin}
+#palette h3{grid-column:1/-1;margin:8px 4px 0;font-size:12.5px;line-height:1.4;color:var(--soft)}#palette h3:first-child{margin-top:0}
 #palette button{display:grid;justify-items:center;gap:0;padding:3px 2px 5px;font-size:13px;line-height:1.25;touch-action:none;position:relative;white-space:normal}
 #palette button:hover{background:light-dark(#ffffffa6,#ffffff14)}
 #palette button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);--ink:var(--on-accent)}
@@ -88,7 +89,7 @@ dialog{border:0;border-radius:20px;background:var(--dock);color:var(--ink);paddi
 @media(max-width:860px){
 body{grid-template-rows:auto minmax(0,1fr) 12px var(--dockH,44%)}
 main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
-#palette{display:flex;overflow:auto hidden;padding:4px 10px}#palette button{flex:none;width:76px;touch-action:pan-x}#palette svg{height:32px}#palette kbd{display:none}
+#palette{display:flex;overflow:auto hidden;padding:4px 10px}#palette button{flex:none;width:76px;touch-action:pan-x}#palette svg{height:32px}#palette h3{display:none}#palette kbd{display:none}
 #hint{display:none}#settings{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#settings>*{flex:none}
 #view{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(150px,1.5fr) minmax(70px,1fr)}#side{padding-left:14px}}
 @media(max-width:560px){
