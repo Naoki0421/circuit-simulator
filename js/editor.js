@@ -55,7 +55,7 @@
     return best || [a, b];
   }
   function stretch(doc, pts, atEnd, to, skip) {
-    let p = pts.map(q => q.slice()); if (atEnd) p.reverse();
+    let p = pts.map(q => q.slice()); if (p.length === 1) p.push(p[0].slice()); if (atEnd) p.reverse();   // 長さ0に縮んだ線も、のばせるように
     let r;
     if (p.length === 2) r = p[0][0] === p[1][0] && to[0] === p[1][0] || p[0][1] === p[1][1] && to[1] === p[1][1] ? [to, p[1]] : route(doc, to, p[1], skip);
     else {

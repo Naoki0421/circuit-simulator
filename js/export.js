@@ -15,10 +15,10 @@
   /* ---- CircuiTikZ ---- */
   const tex = s => String(s).replace(/[\\{}$&#^_%~]/g, m => ({ "\\": "\\textbackslash{}", "^": "\\^{}", "~": "\\~{}" }[m] || "\\" + m));
   const mathName = s => { const m = String(s).match(/^([A-Za-z]+)(\d+)$/); return m ? `$${m[1]}_{${m[2]}}$` : tex(s); };
-  const texVal = s => tex(s).replace(/Ω/g, "$\\Omega$").replace(/µ/g, "$\\mu$").replace(/→/g, "$\\to$").replace(/–/g, "--").replace(/²/g, "$^2$");
+  const texVal = s => tex(s).replace(/Ω/g, "$\\Omega$").replace(/µ/g, "$\\mu$").replace(/→/g, "$\\to$").replace(/–/g, "--").replace(/²/g, "$^2$").replace(/[〜～]/g, "$\\sim$").replace(/−/g, "$-$").replace(/＋/g, "+").replace(/℃/g, "$^\\circ$C").replace(/°/g, "$^\\circ$");
   function tikz(doc, conn) {
     const s = .5, P = p => `(${+(p[0] * s).toFixed(3)},${+(-p[1] * s).toFixed(3)})`, o = [], jp = /[\u3000-\u9fff]/;
-    o.push("% \\usepackage{circuitikz} をプリアンブルに書いてください", ...(doc.comps.some(c => DEFS[c.type].chip) ? ["% \\usetikzlibrary{svg.path} も書いてください（ICやゲートの形に使います）"] : []), "\\begin{circuitikz}[american]");
+    o.push("% \\usepackage{circuitikz} をプリアンブルに書いてください", ...(doc.comps.some(c => DEFS[c.type].chip || DEFS[c.type].svg && !DEFS[c.type].tikz) ? ["% \\usetikzlibrary{svg.path} も書いてください（ICやゲートの形に使います）"] : []), "\\begin{circuitikz}[american]");
     for (const w of doc.wires) o.push(`  \\draw ${w.pts.map(P).join(" -- ")};`);
     for (const d of conn.dots) o.push(`  \\fill ${P(d)} circle (1.6pt);`);
     doc.comps.forEach((c, n) => {
@@ -30,13 +30,14 @@
       };
       if (c.type === "GND") o.push(`  \\draw ${P(ps[0])} node[ground] {};`);
       else if (c.type === "LABEL") o.push(`  \\draw ${P(ps[0])} node[above] {${tex(c.p.v)}};`);
-      else if (d.chip) {                                             // IC は画面と同じ形をそのまま線で描く
+      else if (d.chip || d.svg && !d.tikz) {                                             // IC は画面と同じ形をそのまま線で描く
         const k = s / K.G * 72.27 / 2.54, at = `shift={${P([c.x, c.y])}}, ${[`rotate=${-90 * c.rot}`, `xscale=${c.flip ? -k.toFixed(4) : k.toFixed(4)}`, `yscale=${-k.toFixed(4)}`].join(", ")}`;
         o.push(`  \\draw[${at}] svg {${d.draw({}, c.p)}};`);
+        if (d.fill) o.push(`  \\fill[${at}] svg {${d.fill}};`); if (d.segAll) o.push(`  \\draw[${at}, gray!50, line width=2pt, shift={(12pt,0)}] svg {${d.segAll}};`);
         const pt = (x, y) => P([x / K.G, y / K.G]);
         for (const [x, y, t, dir, over, size] of d.marks ? d.marks(c.p) : []) {
           const [mx, my] = K.xform(c, [x, y]), [dx] = K.xform(c, dir === "r" ? [1, 0] : dir === "l" ? [-1, 0] : [0, 0]);
-          o.push(`  \\node[${dx > 0 ? "right" : dx < 0 ? "left" : ""}${dx ? ", " : ""}inner sep=0pt, font=\\sffamily\\fontsize{${size ? 5 : 7}}{8}\\selectfont] at ${pt(c.x * K.G + mx, c.y * K.G + my)} {${over ? `$\\overline{\\mbox{${tex(t)}}}$` : tex(t)}};`);
+          o.push(`  \\node[${dx > 0 ? "right" : dx < 0 ? "left" : ""}${dx ? ", " : ""}inner sep=0pt, font=\\sffamily\\fontsize{${size ? 5 : 7}}{8}\\selectfont] at ${pt(c.x * K.G + mx, c.y * K.G + my)} {${over ? `$\\overline{\\mbox{${texVal(t)}}}$` : texVal(t)}};`);
         }
         for (const t of Draw.texts(c)) if (t.s && !jp.test(t.s)) o.push(`  \\node[${{ start: "right, ", end: "left, ", middle: "" }[t.a]}inner sep=0pt] at ${pt(t.x, t.y - 5)} {\\footnotesize ${t.k === "name" ? mathName(t.s) : texVal(t.s)}};`);
       }

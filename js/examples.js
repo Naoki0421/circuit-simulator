@@ -172,5 +172,5 @@
   const blank = () => ({ v: 1, title: "新しい回路", note: "", comps: [], wires: [], probes: [], nextId: 1,
     an: { type: "tran", tstop: "5m", uic: false, f1: "10", f2: "1M", src: null, start: "0", stop: "10" }, sweep: { on: false, c: null, k: "", values: "" } });
   const api = { list, build, blank };
-  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Examples = api;
+  if (typeof module !== "undefined" && module.exports) { module.exports = api; require("./lessons.js"); } else root.Examples = api;
 })(typeof self !== "undefined" ? self : globalThis);

@@ -106,6 +106,7 @@
 
   function sourceValue(s, t) {
     if (s.kind === "sin") return t <= s.td ? s.vo : s.vo + s.va * Math.sin(2 * Math.PI * s.freq * (t - s.td));
+    if (s.kind === "fm") return s.vo + s.va * Math.sin(2 * Math.PI * s.freq * t + s.mdi * Math.sin(2 * Math.PI * s.fs * t));
     if (s.kind === "pulse") {
       if (t <= s.td) return s.v1;
       let u = t - s.td;
@@ -145,7 +146,7 @@
       this.nq = q;
       this.q = Array.from({ length: 4 }, () => new Float64Array(q));    // 電荷・磁束の履歴
       this.iq = [new Float64Array(q), new Float64Array(q)];             // その時間微分
-      this.nonlinear = this.devs.some(d => "DQMTF".includes(d.t));
+      this.nonlinear = this.devs.some(d => "DQMTFX".includes(d.t));
       this.stats = { iterations: 0, points: 0, rejected: 0 };
     }
 
@@ -239,6 +240,10 @@
             this.gm(p, m, d.n[2], d.n[3], g); this.cur(p, m, i - g * vc); break;
           }
           case "G": this.gm(p, m, d.n[2], d.n[3], d.gm); break;
+          case "X": {                                           // 掛け算: 2つの電圧の積に比例した電流
+            const [a, b, c, e] = d.n.slice(2), va = V(a) - V(b), vb = V(c) - V(e);
+            this.gm(p, m, a, b, d.k * vb); this.gm(p, m, c, e, d.k * va); this.cur(p, m, -d.k * va * vb); break;
+          }
           case "F": {                                           // 論理式 P で動く電流源（または抵抗）。しくみは chips.js
             const s = d.sw.map(w => 0.5 + 0.5 * Math.tanh((V(w.a) - V(w.b) - w.th) / (2 * w.w)));
             if (d.hold >= 0 && this.freeze) break;

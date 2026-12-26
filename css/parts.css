@@ -1,0 +1,15 @@
+/* 部品のならびと、お手本をさがすところ */
+#palette [hidden],#dlgBody [hidden]{display:none}
+#find{grid-column:1/-1;position:sticky;top:-4px;z-index:1;height:30px}
+#none{grid-column:1/-1;margin:6px 2px;font-size:13px;color:var(--soft)}
+#palette h3{margin:3px 0 0}
+#palette h3 button{display:flex;align-items:center;gap:5px;width:100%;padding:3px 2px;font:inherit;text-align:left;color:var(--ink)}
+#palette h3 button::before{content:"";flex:none;width:5px;height:5px;border:solid var(--soft);border-width:0 1.5px 1.5px 0;rotate:-45deg;margin:0 2px}
+#palette h3 button[aria-expanded=true]::before{rotate:45deg}
+.parts{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:1px}
+.pick{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 2px}.pick input{flex:1 0 100%}
+@media (max-width:860px){
+#find{flex:none;width:130px!important;position:static;align-self:center}#none{flex:none;align-self:center}
+#palette h3{display:block;flex:none;align-self:center}#palette h3 button{width:auto;white-space:nowrap;touch-action:pan-x}
+.parts{display:flex;flex:none}
+}
