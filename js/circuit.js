@@ -53,21 +53,22 @@
   const LEAD = (a, b = a) => `M-40 0H${-a}M${b} 0H40`;
   const two = (o) => Object.assign({ pins: [[-2, 0], [2, 0]], pinNames: ["1", "2"], box: [-26, -14, 26, 14] }, o);
   const DIODE_BODY = "M-9-11V11L9 0Z";
-  const SRC_KINDS = [["dc", "直流"], ["sin", "正弦波"], ["square", "方形波"], ["tri", "三角波"], ["step", "ステップ"]];
+  const SRC_KINDS = [["dc", "直流"], ["sin", "正弦波"], ["square", "方形波"], ["tri", "三角波"], ["step", "ステップ"], ["fm", "FM波"]];
   const srcParams = (u, dc) => [
     { k: "kind", label: "波形", type: "select", opts: SRC_KINDS, def: "dc" },
     { k: "dc", label: u === "V" ? "電圧" : "電流", unit: u, def: dc, when: p => p.kind === "dc" },
-    { k: "amp", label: "振幅", unit: u, def: u === "V" ? "1" : "1m", when: p => p.kind === "sin" },
-    { k: "off", label: "オフセット", unit: u, def: "0", when: p => p.kind === "sin" },
+    { k: "amp", label: "振幅", unit: u, def: u === "V" ? "1" : "1m", when: p => "sin fm".includes(p.kind) },
+    { k: "off", label: "オフセット", unit: u, def: "0", when: p => "sin fm".includes(p.kind) },
     { k: "lo", label: "低いとき", unit: u, def: "0", when: p => "square tri step".includes(p.kind) },
     { k: "hi", label: "高いとき", unit: u, def: u === "V" ? "5" : "1m", when: p => "square tri step".includes(p.kind) },
-    { k: "freq", label: "周波数", unit: "Hz", def: "1k", when: p => "sin square tri".includes(p.kind) },
+    { k: "freq", label: "周波数", unit: "Hz", def: "1k", when: p => "sin square tri fm".includes(p.kind) },
+    { k: "fs", label: "のせる信号の周波数", unit: "Hz", def: "1k", when: p => p.kind === "fm" }, { k: "df", label: "周波数のふれ幅", unit: "Hz", def: "10k", when: p => p.kind === "fm" },
     { k: "duty", label: "デューティ", unit: "%", def: "50", when: p => p.kind === "square" },
     { k: "td", label: "始まる時刻", unit: "s", def: "0", when: p => p.kind !== "dc" },
     { k: "ac", label: "AC解析の大きさ", unit: u, def: "0" },
   ];
   const srcText = u => p => p.kind === "dc" ? fmt(parseNum(p.dc), u)
-    : p.kind === "sin" ? `${fmt(parseNum(p.amp), u)} ${fmt(parseNum(p.freq), "Hz")}`
+    : "sin fm".includes(p.kind) ? `${p.kind === "fm" ? "FM " : ""}${fmt(parseNum(p.amp), u)} ${fmt(parseNum(p.freq), "Hz")}`
     : p.kind === "step" ? `${fmt(parseNum(p.lo))}→${fmt(parseNum(p.hi), u)}` : `${fmt(parseNum(p.lo))}–${fmt(parseNum(p.hi), u)} ${fmt(parseNum(p.freq), "Hz")}`;
   const val = (label, unit, def, extra) => Object.assign({ k: "v", label, unit, def }, extra);
 
@@ -82,9 +83,9 @@
       params: [val("全体の抵抗値", "Ω", "10k"), { k: "pos", label: "つまみの位置", unit: "%", def: "50", type: "range" }],
       text: p => `${fmt(parseNum(p.v), "Ω")} ${p.pos}%`,
       draw: s => DEFS.R.draw(s) + "M0-40V-11", fill: "M-5-19L0-10L5-19Z" },
-    V: { name: "電圧源", key: "v", prefix: "V", pins: [[0, -2], [0, 2]], pinNames: ["+", "−"], box: [-19, -19, 19, 19], params: srcParams("V", "5"), main: p => p.kind === "sin" ? "amp" : p.kind === "dc" ? "dc" : "hi", text: srcText("V"),
-      draw: (s, p) => "M0-40V-18M0 18V40M18 0A18 18 0 1 1-18 0A18 18 0 1 1 18 0" + srcMark(p), tikz: p => p.kind === "dc" ? "V" : p.kind === "sin" ? "sV" : "sqV" },
-    I: { name: "電流源", key: "i", prefix: "I", pins: [[0, -2], [0, 2]], pinNames: ["入", "出"], box: [-19, -19, 19, 19], params: srcParams("A", "1m"), main: p => p.kind === "sin" ? "amp" : p.kind === "dc" ? "dc" : "hi", text: srcText("A"),
+    V: { name: "電圧源", key: "v", prefix: "V", pins: [[0, -2], [0, 2]], pinNames: ["+", "−"], box: [-19, -19, 19, 19], params: srcParams("V", "5"), main: p => "sin fm".includes(p.kind) ? "amp" : p.kind === "dc" ? "dc" : "hi", text: srcText("V"),
+      draw: (s, p) => "M0-40V-18M0 18V40M18 0A18 18 0 1 1-18 0A18 18 0 1 1 18 0" + srcMark(p), tikz: p => p.kind === "dc" ? "V" : "sin fm".includes(p.kind) ? "sV" : "sqV" },
+    I: { name: "電流源", key: "i", prefix: "I", pins: [[0, -2], [0, 2]], pinNames: ["入", "出"], box: [-19, -19, 19, 19], params: srcParams("A", "1m"), main: p => "sin fm".includes(p.kind) ? "amp" : p.kind === "dc" ? "dc" : "hi", text: srcText("A"),
       draw: () => "M0-40V-18M0 18V40M18 0A18 18 0 1 1-18 0A18 18 0 1 1 18 0M0-10V6", fill: "M-5 3L0 12L5 3Z", tikz: "I" },
     GND: { name: "GND", key: "g", prefix: "", pins: [[0, 0]], pinNames: [""], box: [-13, 2, 13, 20], params: [], draw: () => "M0 0V8M-13 8H13M-8 13H8M-3 18H3" },
     LABEL: { name: "ラベル", key: "n", prefix: "", pins: [[0, 0]], pinNames: [""], box: [-8, -26, 8, 0], params: [{ k: "v", label: "名前（同じ名前はつながる）", def: "VCC", type: "text" }], main: "v",
@@ -110,13 +111,13 @@
         { k: "ton", label: "切りかえる時刻", unit: "s", def: "1m" }, { k: "toff", label: "もどす時刻（0ならもどさない）", unit: "s", def: "0" }],
       text: p => `${p.init === "on" ? "開く" : "閉じる"} ${fmt(parseNum(p.ton), "s")}`,
       draw: (s, p) => "M-40 0H-17M17 0H40M-12 0a2.5 2.5 0 1 0-5 0a2.5 2.5 0 1 0 5 0M17 0a2.5 2.5 0 1 0-5 0a2.5 2.5 0 1 0 5 0" + (p.init === "on" ? "M-13-2L13-3" : "M-13-2L10-17"), tikz: p => p.init === "on" ? "opening switch" : "closing switch" }),
-    XF: { name: "トランス", key: "t", prefix: "T", pins: [[-2, -2], [-2, 2], [2, -2], [2, 2]], pinNames: ["1", "2", "3", "4"], box: [-24, -30, 24, 30], lab: "above",
+    XF: { name: "トランス", key: "t", prefix: "T", pins: [[-2, -2], [-2, 2], [2, -2], [2, 2]], pinNames: ["1", "2", "3", "4"], box: [-24, -30, 24, 44], lab: "above",
       params: [{ k: "l1", label: "1次側のインダクタンス", unit: "H", def: "100m" }, { k: "n", label: "巻数比（2次÷1次）", unit: "", def: "0.5" }, { k: "kc", label: "結合係数", unit: "", def: "0.999" }],
       text: p => `1 : ${p.n}`, draw: () => "M-40-40H-14V-28a7 7 0 0 1 0 14a7 7 0 0 1 0 14a7 7 0 0 1 0 14a7 7 0 0 1 0 14V40H-40M40-40H14V-28a7 7 0 0 0 0 14a7 7 0 0 0 0 14a7 7 0 0 0 0 14a7 7 0 0 0 0 14V40H40M-3-30V30M3-30V30",
       fill: "M-21-33a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M16-33a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0" },
   };
   function srcMark(p) {
-    return { sin: "M-10 0C-7-11-3-11 0 0S7 11 10 0", square: "M-10 5H-5V-5H1V5H7V-5H10", tri: "M-10 4L-5-5L0 4L5-5L10 4", step: "M-10 5H0V-5H10" }[p.kind] || "M0-13V-5M-4-9H4M-4 9H4";
+    return { sin: "M-10 0C-7-11-3-11 0 0S7 11 10 0", square: "M-10 5H-5V-5H1V5H7V-5H10", tri: "M-10 4L-5-5L0 4L5-5L10 4", step: "M-10 5H0V-5H10", fm: "M-11 0C-10-9-8-9-7 0S-4 9-3 0S-1-9 0 0S2 9 4 0S9-9 11 0" }[p.kind] || "M0-13V-5M-4-9H4M-4 9H4";
   }
   function bjt(t, name, key, model) {
     const npn = t === "NPN";
@@ -209,6 +210,7 @@
     const v = k => num(p[k], name, k), ac = v("ac");
     if (p.kind === "dc") return { kind: "dc", dc: v("dc"), ac };
     if (p.kind === "sin") return { kind: "sin", dc: v("off"), vo: v("off"), va: v("amp"), freq: pos(v("freq"), name, "周波数"), td: v("td"), ac };
+    if (p.kind === "fm") { const fs = pos(v("fs"), name, "信号の周波数"); return { kind: "fm", dc: v("off"), vo: v("off"), va: v("amp"), freq: pos(v("freq"), name, "周波数"), mdi: v("df") / fs, fs, ac }; }
     const lo = v("lo"), hi = v("hi"), td = v("td");
     if (p.kind === "step") return { kind: "pulse", dc: lo, v1: lo, v2: hi, td, tr: 1e-9, tf: 1e-9, pw: 1e6, per: 0, ac };
     const per = 1 / pos(v("freq"), name, "周波数");
@@ -304,18 +306,25 @@
       return r;
     };
     for (const p of prims) {
-      const n = p.n.map(S), letter = { XF: "L", SW: "S", T: "B", F: "B", D: "D" }[p.t] || p.t, raw = S(p.id);
+      const n = p.n.map(S), letter = { XF: "L", SW: "S", T: "B", F: "B", X: "B", D: "D" }[p.t] || p.t, raw = S(p.id);
       const nm = raw[0].toUpperCase() === letter && !/^c\d/.test(raw) ? raw : `${letter}_${raw}`;
       switch (p.t) {
         case "R": case "C": case "L": L.push(`${nm} ${n[0]} ${n[1]} ${E(p.v)}`); break;
         case "XF": L.push(`${nm}_1 ${n[0]} ${n[1]} ${E(p.l1)}`, `${nm}_2 ${n[2]} ${n[3]} ${E(p.l2)}`, `K_${raw} ${nm}_1 ${nm}_2 ${E(p.k)}`); break;
-        case "V": case "I": L.push(`${nm} ${n[0]} ${n[1]} ${src(p.src)}`); break;
+        case "V": case "I":
+          if (p.src.kind === "fm") {                       // SFFM はソフトによって引数の順がちがうので、式で書く
+            const f = p.src, x = `${E(f.va)}*sin(${E(2 * Math.PI * f.freq)}*time+${E(f.mdi)}*sin(${E(2 * Math.PI * f.fs)}*time))`;
+            if (p.t === "V") L.push(`${nm} ${n[0]} ${raw}_fm ${src(p.src)}`, `B_${raw}_fm ${raw}_fm ${n[1]} V=${x}`); else L.push(`${nm} ${n[0]} ${n[1]} ${src(p.src)}`, `B_${raw}_fm ${n[0]} ${n[1]} I=${x}`);
+            break;
+          }
+          L.push(`${nm} ${n[0]} ${n[1]} ${src(p.src)}`); break;
         case "D": L.push(`${nm} ${n[0]} ${n[1]} ${model("D", p.m)}`); break;
         case "Q": L.push(`${nm} ${n[0]} ${n[1]} ${n[2]} ${model(p.pol > 0 ? "NPN" : "PNP", p.m)}`); break;
         case "M": L.push(`${nm} ${n[0]} ${n[1]} ${n[2]} ${n[2]} ${model(p.pol > 0 ? "NMOS" : "PMOS", p.m)} W=1u L=1u`); break;
         case "E": L.push(`${nm} ${n[0]} ${n[1]} ${n[2]} ${n[3]} ${E(p.gain)}`); break;
         case "T": L.push(`${nm} ${n[0]} ${n[1]} I=${E(p.imax)}*tanh(${E(p.gm / p.imax)}*(V(${n[2]})-V(${n[3]})))`); break;
         case "G": L.push(`${nm} ${n[0]} ${n[1]} ${n[2]} ${n[3]} ${E(p.gm)}`); break;
+        case "X": L.push(`${nm} ${n[0]} ${n[1]} I=${E(p.k)}*(V(${n[2]})-V(${n[3]}))*(V(${n[4]})-V(${n[5]}))`); break;
         case "F": {
           const dv = (a, b) => a === "0" ? `-V(${b})` : b === "0" ? `V(${a})` : `V(${a})-V(${b})`;
           const s = p.sw.map(w => `(0.5+0.5*tanh(${E(0.5 / w.w)}*(${dv(...w.n.map(S))}-(${E(w.th)}))))`);
@@ -339,5 +348,5 @@
   }
 
   const api = { G, DEFS, DIODES, LEDS, BJT, parseNum, fmt, defaults, valueText, xform, pinPos, pins, bbox, onSeg, onWire, connect, lower, pinCurrents, toSpice, CircuitError, SENSE };
-  if (typeof module !== "undefined" && module.exports) { module.exports = api; require("./chips.js"); } else root.Ckt = api;
+  if (typeof module !== "undefined" && module.exports) { module.exports = api; require("./chips.js"); require("./parts.js"); } else root.Ckt = api;
 })(typeof self !== "undefined" ? self : globalThis);

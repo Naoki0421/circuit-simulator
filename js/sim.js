@@ -8,15 +8,15 @@
     if (a.type === "tran") {
       const tstop = N("tstop", "解析する時間"); if (!(tstop > 0)) throw new K.CircuitError("解析する時間は、0より大きくしてください。");
       let tmax = tstop / 1000;
-      for (const c of doc.comps) if ((c.type === "V" || c.type === "I") && c.p.kind === "sin") { const f = K.parseNum(c.p.freq); if (f > 0) tmax = Math.min(tmax, 1 / f / 40); }
+      for (const c of doc.comps) if ((c.type === "V" || c.type === "I") && "sin fm".includes(c.p.kind) || K.DEFS[c.type].ac) { const f = K.parseNum(c.p.freq); if (f > 0) tmax = Math.min(tmax, 1 / f / 40); }
       if (tstop / tmax > 200000) throw new K.CircuitError("電源の周波数にくらべて、解析する時間が長すぎるようです。もう少し短くしてみてください。");
       return { type: "tran", tstop, tmax, uic: !!a.uic };
     }
     if (a.type === "ac") {
       const f1 = N("f1", "はじめの周波数"), f2 = N("f2", "おわりの周波数");
       if (!(f1 > 0 && f2 > f1)) throw new K.CircuitError("周波数は、0より大きい値から、それより大きい値まで指定してください。");
-      if (!doc.comps.some(c => (c.type === "V" || c.type === "I") && K.parseNum(c.p.ac))) throw new K.CircuitError("AC解析の入力がありません。信号源を選んで「AC解析の大きさ」を 1 にしてみてください。");
-      return { type: "ac", f1, f2, ppd: 50 };
+      if (!doc.comps.some(c => K.DEFS[c.type].ac || (c.type === "V" || c.type === "I") && K.parseNum(c.p.ac))) throw new K.CircuitError("AC解析の入力がありません。信号源を選んで「AC解析の大きさ」を 1 にしてみてください。");
+      return { type: "ac", f1, f2, ppd: Math.max(50, Math.ceil(300 / Math.log10(f2 / f1))) };  // せまい範囲でも、細かく見えるように
     }
     if (a.type === "dc") {
       const c = doc.comps.find(c => c.id === a.src) || doc.comps.find(c => c.type === "V" || c.type === "I");
